@@ -6,6 +6,7 @@ import {orderColour,scheduledSeconds,predictedArrivalClock} from './neighbourOrd
 import type {OrderColour} from './neighbourOrderColour.ts';
 import {neighbourBoardNotice} from './neighbourPanelStatus.ts';
 import './stopNeighbours.css';
+import {datedTripKey} from './datedDepartures.ts';
 
 type Props={
  data:NeighbourResult|null;loading:boolean;error:string;updatedAt:number;
@@ -50,14 +51,14 @@ export default function StopNeighbours({
    row.scheduledSeconds+row.delay-(ownSeconds+ownDelay):null;
   const stale=entry.missingCycles>0||entry.lastLiveAt!==null&&clock-entry.lastLiveAt>=60000;
   const expired=entry.lastLiveAt!==null&&clock-entry.lastLiveAt>=NEIGHBOUR_VISUAL_RETAIN_MS;
-  const previous=colours.current.get(row.tripId)??'neutral';
+  const previous=colours.current.get(datedTripKey(row.tripId,row.serviceDate))??'neutral';
   const tone=colourOrder&&!expired?
    orderColour(row.relative,difference,tolerance,previous,hysteresis):'neutral';
-  colours.current.set(row.tripId,tone);
-  const estimated=!expired?predictedArrivalClock(row.scheduledSeconds,row.delay):null;
+  colours.current.set(datedTripKey(row.tripId,row.serviceDate),tone);
+  const estimated=!expired?predictedArrivalClock(row.scheduledSeconds,row.delay,ownData?.serviceDate):null;
   const arrowLabel=row.relative==='before'?'Patří před tebe':row.relative==='after'?'Patří za tebe':'Stejný čas dle JŘ';
   const toneLabel=tone==='good'?'odhadované pořadí odpovídá JŘ':tone==='risk'?'hrozí změna pořadí':tone==='uncertain'?'příjezdy jsou velmi blízko':'pořadí nelze ověřit';
-  return <div className="sn-row" key={row.tripId}>
+  return <div className="sn-row" key={datedTripKey(row.tripId,row.serviceDate)}>
    <span className={'sn-arrow sn-arrow-'+row.relative+' sn-tone-'+tone}
     aria-label={arrowLabel+'; '+toneLabel} title={arrowLabel+'; '+toneLabel}>
     {row.relative==='before'?'↑':row.relative==='after'?'↓':'→'}</span>

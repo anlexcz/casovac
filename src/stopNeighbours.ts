@@ -13,14 +13,14 @@ export const DEFAULT_NEIGHBOUR_SETTINGS:NeighbourSettings={
  colourOrder:true,orderToleranceSeconds:30,orderHysteresisSeconds:10
 };
 export type NeighbourRow={
- transition?:{fromTripId:string;fromLine:string;fromOrder:string;arrivalSeconds:number;
+ transition?:{fromTripId:string;fromServiceDate?:string;fromLine:string;fromOrder:string;arrivalSeconds:number;
   fromVehicle:string;fromDelay:number|null;blockId:string};
- tripId:string;line:string;order:string;vehicle:string;
+ tripId:string;serviceDate?:string;line:string;order:string;vehicle:string;
  scheduled:string;scheduledSeconds:number;delay:number|null;
  relative:'before'|'same'|'after';predictedDifference:number;
  previousId:string;nextId:string;previousScheduledSeconds?:number|null;
 };
-export type NeighbourResult={rows:NeighbourRow[];significant:boolean;sharedOutgoing?:boolean;stopId:string;ownSchedule:string;ownDelay:number|null};
+export type NeighbourResult={rows:NeighbourRow[];significant:boolean;sharedOutgoing?:boolean;stopId:string;ownSchedule:string;ownDelay:number|null;serviceDate?:string};
 const serviceSeconds=(text:string):number|null=>{
  const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
  if(!m||Number(m[2])>59||Number(m[3]??0)>59)return null;

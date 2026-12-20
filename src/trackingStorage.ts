@@ -6,10 +6,10 @@ export const TOKEN_KEY='casovac:golemio-token:v1';
 export const ROUTE_KEY='casovac:last-order:v1';
 export const ACTIVE_KEY='casovac:active-order:v1';
 export const ACTIVE_TTL=4*60*60*1000;
-export const recentTracking=():[string,string]|null=>{try{
+export const recentTracking=(now=Date.now()):[string,string]|null=>{try{
  const raw=localStorage.getItem(ACTIVE_KEY);if(!raw)return null;
  const v=JSON.parse(raw) as {line?:string;order?:string;expires?:number};
- if(!v?.expires||v.expires<Date.now()||!/^\d{1,3}$/.test(v.line??'')||!/^\d{1,4}$/.test(v.order??'')){
+ if(!v?.expires||!Number.isFinite(v.expires)||v.expires<=now||!/^\d{1,3}$/.test(v.line??'')||!/^\d{1,4}$/.test(v.order??'')){
   localStorage.removeItem(ACTIVE_KEY);return null;
  }
  return [v.line!,v.order!];
@@ -23,7 +23,7 @@ type StoredService={version:2;expires:number;service:TrackedService};
 export function decodeStoredService(raw:string,now:number):TrackedService|null{
  try{
   const value=JSON.parse(raw) as StoredService;
-  if(value?.version!==2||typeof value.expires!=='number'||value.expires<=now)return null;
+  if(value?.version!==2||typeof value.expires!=='number'||!Number.isFinite(value.expires)||value.expires<=now)return null;
   return parseTrackedService(value.service);
  }catch{return null;}
 }
@@ -37,7 +37,7 @@ export function storeTrackedService(service:TrackedService|null,expires=Date.now
  * Golemio supplies an exact vehicle observation; never guess an origin.
  */
 export function restoreTrackedService(now=Date.now()):TrackedService|null{
- const lineOrder=recentTracking();
+ const lineOrder=recentTracking(now);
  if(!lineOrder)return null;
  const existing=readTrackedService(now);
  if(existing&&existing.currentRoute===lineOrder[0]&&existing.sequenceId===lineOrder[1])

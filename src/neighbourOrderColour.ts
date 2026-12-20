@@ -1,4 +1,5 @@
 import type {NeighbourRow} from './stopNeighbours.ts';
+import {serviceAnchor} from './serviceClock.ts';
 
 export type OrderColour='good'|'risk'|'uncertain'|'neutral';
 /**
@@ -37,8 +38,10 @@ export function scheduledSeconds(value:string):number|null{
  * GTFS clock values can exceed 24h and negative deviations can cross midnight.
  * Nearest-minute rounding avoids displaying 13:47 for 13:47:59.
  */
-export function predictedArrivalClock(scheduled:number,delay:number|null):string|null{
+export function predictedArrivalClock(scheduled:number,delay:number|null,date?:string):string|null{
  if(!Number.isFinite(scheduled)||delay===null||!Number.isFinite(delay))return null;
+ const anchor=date?serviceAnchor(date):null;
+ if(anchor!==null)return new Intl.DateTimeFormat('cs-CZ',{timeZone:'Europe/Prague',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(anchor+Math.round((scheduled+delay)/60)*60000));
  const minutes=((Math.round((scheduled+delay)/60)%1440)+1440)%1440;
  return String(Math.floor(minutes/60)).padStart(2,'0')+':'+
   String(minutes%60).padStart(2,'0');

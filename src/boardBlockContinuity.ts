@@ -6,13 +6,15 @@
 import {pidStatic} from './pidStatic.ts';
 import type {PidStaticEngine,PidTripStop,PidTrip} from './pidStatic.ts';
 import type {DepartureBoard} from './stopNeighbourBoard.ts';
+import {boardTripKey} from './stopNeighbourBoard.ts';
+import {alignServiceSeconds,datedTripKey} from './datedDepartures.ts';
 import {absoluteTimestamp,gtfsSeconds as seconds,serviceSeconds} from './serviceClock.ts';
 
 type Source=Pick<PidStaticEngine,'getTripResolved'|'getTripStops'|'getBlockTrips'>;
 export type BoardContinuation={incomingTripId:string;incomingLine:string;
  incomingArrivalSeconds:number;outgoingTripId:string;outgoingLine:string;
- outgoingDepartureSeconds:number;blockId:string};
-type TripData={trip:PidTrip;stops:PidTripStop[];line:string;id:string};
+ outgoingDepartureSeconds:number;blockId:string;serviceDate?:string};
+type TripData={trip:PidTrip;stops:PidTripStop[];line:string;id:string;key:string;dated:boolean};
 const scheduledAt=(row:NonNullable<DepartureBoard['departures']>[number],date:string)=>{
  if(typeof row.scheduledSeconds==='number'&&Number.isFinite(row.scheduledSeconds))
   return row.scheduledSeconds;
@@ -31,26 +33,34 @@ export async function findBoardContinuations(
   .filter(row=>!!row.trip?.id&&!!row.stop?.id&&physical.has(row.stop.id)&&
    scheduledAt(row,date)!==null&&
    Math.abs(scheduledAt(row,date)!-ownSeconds)<=360)
-  .map(row=>[row.trip!.id!,row])).values()].slice(0,48);
+  .map(row=>[boardTripKey(row),row])).values()].slice(0,48);
  if(candidates.length<2)return output;
  const found=await Promise.all(candidates.map(async row=>{
   try{
-   const id=row.trip!.id!,trip=await source.getTripResolved(id,date);
-   if(!trip||trip.id!==id||trip.date!==date||!trip.blockId)return null;
-   const stops=await source.getTripStops(id,date,trip.routeId);
+   const id=row.trip!.id!,day=row.serviceDate??date,trip=await source.getTripResolved(id,day);
+   if(!trip||trip.id!==id||trip.date!==day||!trip.blockId)return null;
+   const stops=await source.getTripStops(id,day,trip.routeId);
    if(!stops||stops.length<2)return null;
-   return {trip,stops,line:row.route?.short_name??'',id} as TripData;
+   if(row.serviceDate&&!stops.some(s=>s.id===row.stop?.id&&
+    (row.stopSequence===undefined||row.stopSequence===s.sequence)&&
+    [seconds(s.arrival),seconds(s.departure)].includes(row.serviceDepartureSeconds??null)))return null;
+   // Online absolute events must match the specific day, not the clock alone.
+   if(!row.serviceDate&&(row.arrival_timestamp?.scheduled||row.departure_timestamp?.scheduled)&&
+    !stops.some(s=>s.id===row.stop?.id&&[seconds(s.arrival),seconds(s.departure)].includes(scheduledAt(row,date))))return null;
+   return {trip,stops,line:row.route?.short_name??'',id,key:boardTripKey(row),dated:!!row.serviceDate} as TripData;
   }catch{return null;}
  }));
  const groups=new Map<string,TripData[]>();
  for(const data of found){
   if(!data||!data.line)continue;
-  groups.set(data.trip.blockId,[...(groups.get(data.trip.blockId)??[]),data]);
+  const key=datedTripKey(data.trip.blockId,data.trip.date);
+  groups.set(key,[...(groups.get(key)??[]),data]);
  }
- for(const [blockId,items] of groups){
+ for(const items of groups.values()){
   if(items.length<2)continue;
+  const blockId=items[0].trip.blockId,day=items[0].trip.date;
   let indexed:Awaited<ReturnType<Source['getBlockTrips']>>;
-  try{indexed=await source.getBlockTrips(blockId,date);}catch{continue;}
+  try{indexed=await source.getBlockTrips(blockId,day);}catch{continue;}
   const sorted=[...indexed].sort((a,b)=>a.startSeconds-b.startSeconds||a.id.localeCompare(b.id));
   const byId=new Map(items.map(item=>[item.id,item]));
   for(let i=0;i<sorted.length-1;i++){
@@ -70,10 +80,14 @@ export async function findBoardContinuations(
    const incomingCount=incoming.stops.filter(s=>s.id===end.id).length;
    const outgoingCount=outgoing.stops.filter(s=>s.id===start.id).length;
    if(incomingCount!==1||outgoingCount!==1)continue;
-   if(output.has(outgoing.id)||[...output.values()].some(v=>v.incomingTripId===incoming.id))continue;
-   output.set(outgoing.id,{incomingTripId:incoming.id,incomingLine:incoming.line,
-    incomingArrivalSeconds:arrival,outgoingTripId:outgoing.id,
-    outgoingLine:outgoing.line,outgoingDepartureSeconds:departure,blockId});
+   if(incoming.dated!==outgoing.dated)continue;
+   const serviceDate=incoming.dated?day:undefined;
+   if(output.has(outgoing.key)||[...output.values()].some(v=>datedTripKey(v.incomingTripId,v.serviceDate)===incoming.key))continue;
+   const alignedArrival=alignServiceSeconds(date,day,arrival),alignedDeparture=alignServiceSeconds(date,day,departure);
+   if(alignedArrival===null||alignedDeparture===null)continue;
+   output.set(outgoing.key,{incomingTripId:incoming.id,incomingLine:incoming.line,
+    incomingArrivalSeconds:alignedArrival,outgoingTripId:outgoing.id,
+    outgoingLine:outgoing.line,outgoingDepartureSeconds:alignedDeparture,blockId,serviceDate});
   }
  }
  return output;

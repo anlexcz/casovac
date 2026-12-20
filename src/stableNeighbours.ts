@@ -1,4 +1,6 @@
 import type {NeighbourRow} from './stopNeighbours.ts';
+import {datedTripKey} from './datedDepartures.ts';
+const key=(row:NeighbourRow)=>datedTripKey(row.tripId,row.serviceDate);
 
 /** Keep last confirmed neighbour telemetry over three missed minute refreshes.
  * Retention is not a claim of fresh LIVE position.
@@ -11,7 +13,7 @@ export type StableNeighbourState = {
  entries:StableNeighbour[]; lastCompleteRevision:number;
 };
 const samePlannedIdentity=(a:NeighbourRow,b:NeighbourRow)=>
- a.tripId===b.tripId&&a.line===b.line&&
+ key(a)===key(b)&&a.line===b.line&&
  a.scheduledSeconds===b.scheduledSeconds&&a.relative===b.relative;
 const liveWithinRetention=(item:StableNeighbour,now:number)=>
  item.lastLiveAt!==null&&now-item.lastLiveAt<NEIGHBOUR_VISUAL_RETAIN_MS;
@@ -29,12 +31,12 @@ export function reconcileNeighbours(
  complete:boolean,
  now:number
 ):StableNeighbourState{
- const byTrip=new Map(incoming.map(row=>[row.tripId,row]));
+ const byTrip=new Map(incoming.map(row=>[key(row),row]));
  // A verified block transition supersedes its arrival trip. Do not retain
  // that arrival as a phantom second vehicle on a temporary missed-cycle cache.
- const superseded=new Set(incoming.flatMap(row=>row.transition?[row.transition.fromTripId]:[]));
- const entries=previous.entries.filter(entry=>!superseded.has(entry.row.tripId)).map(entry=>{
-  const current=byTrip.get(entry.row.tripId);
+ const superseded=new Set(incoming.flatMap(row=>row.transition?[datedTripKey(row.transition.fromTripId,row.transition.fromServiceDate)]:[]));
+ const entries=previous.entries.filter(entry=>!superseded.has(key(entry.row))).map(entry=>{
+  const current=byTrip.get(key(entry.row));
   const missed=complete&&revision>previous.lastCompleteRevision;
   if(!current){
    const retain=liveWithinRetention(entry,now);
@@ -58,12 +60,12 @@ export function reconcileNeighbours(
    vehicle:current.vehicle||entry.row.vehicle},
    missingCycles:0,lastSeen:now,lastLiveAt:entry.lastLiveAt,exiting:false};
  });
- const previousIds=new Set(entries.map(entry=>entry.row.tripId));
+ const previousIds=new Set(entries.map(entry=>key(entry.row)));
  for(const row of incoming){
-  if(!previousIds.has(row.tripId)){
+  if(!previousIds.has(key(row))){
    entries.push({row,missingCycles:0,lastSeen:now,
     lastLiveAt:row.delay!==null?now:null,exiting:false});
-   previousIds.add(row.tripId);
+   previousIds.add(key(row));
   }
  }
  entries.sort((a,b)=>a.row.scheduledSeconds-b.row.scheduledSeconds||

@@ -16,7 +16,7 @@ import {useOnboardMode} from './onboard';
 import {readLastSeen,saveLastSeen,extractRecordedVehicle,saveLastSeenForService} from './lastSeen';
 import type {LastSeen} from './lastSeen';
 import {path,text,selectedTripId,vehicleId,routeOf} from './featureUtils';
-import {serviceFromFeature,unverifiedService,observeService,operatingDate,matchesCurrent} from './trackedService';
+import {serviceFromFeature,unverifiedService,observeService,operatingDate,matchesCurrent,attachTripDate,savedTripDate,clearTripDateEvidence} from './trackedService';
 import type {TrackedService} from './trackedService';
 import {useChainHandoff} from './useChainHandoff';
 import type {Feature} from './featureUtils';
@@ -139,9 +139,9 @@ export function useAppController(){
   if(!active||!trackedService||!matchesCurrent(trackedService,active[0],active[1]))return;
   // Do not extend the expiration on each API poll.
   const raw=stored(ACTIVE_KEY);
-  let expires=Date.now()+ACTIVE_TTL;
-  try{const v=JSON.parse(raw) as {expires?:number};if(v.expires&&v.expires>Date.now())expires=v.expires;}catch{/* fine */}
-  storeTrackedService(trackedService,expires);
+  try{const v=JSON.parse(raw) as {expires?:number;line?:string;order?:string};
+   if(v.expires&&v.expires>Date.now()&&v.line===active[0]&&v.order===active[1])storeTrackedService(trackedService,v.expires);
+  }catch{/* No matching unexpired active selection. */}
  },[trackedService,active?.[0],active?.[1]]);
  useEffect(()=>{
   if(!chosen||!trackedService?.verified||!active||
@@ -155,24 +155,30 @@ export function useAppController(){
  const startScope=[tripId,chosen?routeOf(chosen):'',active?.join('/')??'',selectedTrip].join('|');
  const rememberedStart=useRef<{scope:string;timestamp:number}|null>(null);
  const observedStart=scheduledTripStart(chosen);
+ const route=chosen?routeOf(chosen):'';
+ const sameSelection=!!active&&!!trackedService&&matchesCurrent(trackedService,active[0],active[1]);
+ const retainedEvidence=sameSelection&&!selectedTrip?
+  savedTripDate(trackedService,tripId||trackedService!.currentTripId||'',route||trackedService!.currentRoute,observedStart):null;
  if(tripId&&observedStart!==null)rememberedStart.current={scope:startScope,timestamp:observedStart};
- const tripStartMs=observedStart??(rememberedStart.current?.scope===startScope?rememberedStart.current.timestamp:null);
- const trip=useTripData(tripId,token.trim(),'',chosen?routeOf(chosen):'',tripStartMs);
+ const tripStartMs=observedStart??(rememberedStart.current?.scope===startScope?rememberedStart.current.timestamp:null)??retainedEvidence?.start??null;
+ const trip=useTripData(tripId,token.trim(),'',route,tripStartMs);
  const {chainDiagnostic,plannedHandoff,nextTrip,previousTrip,previousPartner,continuity}=useChainTracking({
   active,chosen,lastSeen,features,token,tripId,trip,selectedTrip,recordChain:recorder.chain
  });
- // Retain a resolved date during a live outage only for the SAME tracked trip
- // and session. A new trip (even in the same operating duty) resolves afresh.
- const dateScope=trackedService?serviceKey(trackedService):null;
- const lastPlanDate=useRef<{scope:string;tripId:string;date:string}|null>(null);
- if(dateScope&&tripId&&trip.serviceDate)
-  lastPlanDate.current={scope:dateScope,tripId,date:trip.serviceDate};
- const planTripId=tripId||(trackedService?.verified&&active&&
-  matchesCurrent(trackedService,active[0],active[1])?
-  trackedService.currentTripId??'':'');
- const planDate=tripId?trip.serviceDate:
-  dateScope&&lastPlanDate.current?.scope===dateScope&&lastPlanDate.current.tripId===planTripId?
-   lastPlanDate.current.date:'';
+ // Persist corroborated evidence in the existing unexpired tracked-service
+ // record. Manual trip inspection can never rewrite the tracked duty.
+ useEffect(()=>{
+  if(!sameSelection||selectedTrip||!tripId||tripStartMs===null||trip.loading||!trip.stops.length)return;
+  setTrackedService(previous=>{
+   if(!previous||previous.currentTripId!==tripId||previous.currentRoute!==route)return previous;
+   return trip.serviceDate?attachTripDate(previous,tripId,route,trip.serviceDate,tripStartMs,trip.stops[0]):
+    clearTripDateEvidence(previous);
+  });
+ },[sameSelection,trackedService?.currentTripId,selectedTrip,tripId,route,trip.serviceDate,tripStartMs,trip.stops,trip.loading]);
+ const planTripId=tripId||(retainedEvidence?.tripId??'');
+ // Offline restart restores the exact last trip's day, not its live position.
+ // If a new live trip is present it must resolve independently.
+ const planDate=tripId?trip.serviceDate:retainedEvidence?.date??'';
  // With an absolute start but conflicting or absent timetable evidence,
  // suppress a misleading guessed countdown. No timestamp -> legacy display
  // estimate in Prague only, never a service date for a data lookup.
@@ -186,7 +192,7 @@ export function useAppController(){
  });
  const plannedLiveHeadways=resolvePlannedLiveHeadways({
   planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
-  tripIds:peerPositions.tripIds
+  tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures
  });
  const age=lastFetch===null?null:Math.max(0,Math.floor((now-lastFetch)/1000));
  const gpsAge=gps?Math.max(0,Math.floor((now-gps.timestamp)/1000)):null;
@@ -415,7 +421,7 @@ export function useAppController(){
   const selected=results.find(item=>item.line===parsed[0]&&item.order===parsed[1]&&!item.ambiguous);
   const observed=selected?lookup.items.find(item=>selectedTripId(item)===selected.target.tripId&&
    routeOf(item)===parsed[0]):null;
-  lastPlanDate.current=null;rememberedStart.current=null;
+  rememberedStart.current=null;
   const date=operatingDate(Date.now());
   const initial=observed?serviceFromFeature(observed,date):null;
   const nextService=initial??unverifiedService(parsed[0],parsed[1],date);
@@ -436,13 +442,13 @@ export function useAppController(){
   setActive(parsed);
  }
  function forget(){
-  lastPlanDate.current=null;rememberedStart.current=null;
+  rememberedStart.current=null;
   setTrackedService(null);storeTrackedService(null);
   setNeighbourIndex(null);
   setRememberToken(false);setToken('');save(TOKEN_KEY,'');save(ACTIVE_KEY,'');setActive(null);setFeatures([]);setSelectedTrip('');setLastHandoff(null);handoffFallbackRef.current=null;setSettings(false);
  }
  function chooseTrip(id:string){setNeighbourIndex(null);setSelectedTrip(id);setManual(null);}
- return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
+ return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerSideFeatures:peerPositions.sideFeatures,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
  peerReasons:peerPositions.reasons,peerLastKnown:peerPositions.lastKnown,
  peerDutyIds:peerPositions.dutyIds,ownHeadwayDutyId:trackedService?.verified&&serviceKey(trackedService)?
   serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};

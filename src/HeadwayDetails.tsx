@@ -15,11 +15,13 @@ import type {DutyPhase} from './trackedDuty.ts';
 import {stableHeadway} from './stableHeadway.ts';
 import type {HeadwaySnapshot} from './stableHeadway.ts';
 import {headwaySnapshotKey,mayPromoteHeadwaySnapshot} from './headwaySnapshotIdentity.ts';
+import {datedTripKey} from './datedDepartures.ts';
+import {matchesScheduledStart} from './tripServiceDate.ts';
 
 type Side='ahead'|'behind';
 type Props={
  planned:PlannedHeadways;loading:boolean;live:PlannedLiveHeadways;
- features:Feature[];selected:Feature|null;date:string;now:number;
+ features:Feature[];sideFeatures?:Record<Side,Feature|null>;selected:Feature|null;date:string;now:number;
  tripId:string;peerTripIds:{ahead:string;behind:string};
  ownDutyId:string;peerDutyIds:Record<Side,string>;
  phases?:Record<Side,DutyPhase>;peerStatus?:Record<Side,string>;
@@ -36,6 +38,7 @@ function StateIcon({verified}:{verified:boolean}){
   </svg>;
 }
 function usePeerStops(peer:PlannedPeer|null,date:string){
+ date=peer?.serviceDate??date;
  const key=peer&&date?date+'|'+peer.tripId:'';
  const [state,setState]=useState<{key:string;stops:PidTripStop[]|null;loading:boolean}>({
   key:'',stops:null,loading:false
@@ -57,10 +60,10 @@ function usePeerStops(peer:PlannedPeer|null,date:string){
 }
 const matchLive=(peer:PlannedPeer,observedId:string,features:Feature[],now:number):Feature|null=>{
  const matching=features.filter(f=>selectedTripId(f)===observedId&&
-  (observedId!==peer.tripId||routeOf(f)===peer.line)&&freshTripPosition(f,now));
+  (observedId!==peer.tripId||routeOf(f)===peer.line&&matchesScheduledStart(f,peer.startInstants))&&freshTripPosition(f,now));
  return matching.length===1?matching[0]:null;
 };
-export default function HeadwayDetails({planned,loading,live,features,selected,date,now,tripId,peerTripIds,
+export default function HeadwayDetails({planned,loading,live,features,sideFeatures,selected,date,now,tripId,peerTripIds,
  ownDutyId,peerDutyIds,
  phases={ahead:'unknown',behind:'unknown'},peerStatus={ahead:'none',behind:'none'}}:Props){
  // Cache by the *pair*, not by side alone: moving between timetable stops
@@ -90,12 +93,12 @@ export default function HeadwayDetails({planned,loading,live,features,selected,d
  const currentLive=side==='ahead'?live.ahead:side==='behind'?live.behind:null;
  const observedTripId=side?peerTripIds[side]:'';
  const isLive=!!current&&currentLive!==null;
- const feature=current&&isLive?matchLive(current,observedTripId||current.tripId,features,now):null;
+ const feature=current&&isLive?matchLive(current,observedTripId||current.tripId,sideFeatures?(side&&sideFeatures[side]?[sideFeatures[side]!]:[]):features,now):null;
  const positionedPeer=current&&feature&&observedTripId&&observedTripId!==current.tripId?
   {...current,tripId:observedTripId}:current;
  const stops=usePeerStops(positionedPeer,date);
  const liveStop=isLive&&feature?livePeerStopName(feature,stops.stops):null;
- const plannedStop=current&&!isLive?plannedPeerStopName(stops.stops,date,now):null;
+ const plannedStop=current&&!isLive?plannedPeerStopName(stops.stops,current?.serviceDate??date,now):null;
  const stopName=isLive?(liveStop??(plannedStop?'JŘ: '+plannedStop:null)):plannedStop;
  useEffect(()=>{setSide(null);},[tripId]);
  useEffect(()=>{
@@ -117,7 +120,7 @@ export default function HeadwayDetails({planned,loading,live,features,selected,d
  const renderButton=(which:Side,peer:PlannedPeer|null)=>{
   if(!peer||!displayDutyPhase(phases[which]))return null;
   const measured=which==='ahead'?live.ahead:live.behind;
-  const observed=features.find(f=>selectedTripId(f)===(peerTripIds[which]||peer.tripId));
+  const observed=sideFeatures?sideFeatures[which]:features.find(f=>selectedTripId(f)===(peerTripIds[which]||peer.tripId));
   const timeA=selected?observationTimestamp(selected):null;
   const timeB=observed?observationTimestamp(observed):null;
   const observationTime=timeA!==null&&timeB!==null?Math.min(timeA,timeB):null;
@@ -126,13 +129,13 @@ export default function HeadwayDetails({planned,loading,live,features,selected,d
   // (including a different block) gets a separate cache identity.
   const stableKey=headwaySnapshotKey({
    date,ownDutyId:ownDutyId||'trip:'+tripId,
-   peerDutyId:peerDutyIds[which]||'trip:'+peer.tripId,side:which
+   peerDutyId:peerDutyIds[which]||'trip:'+datedTripKey(peer.tripId,peer.serviceDate??date),side:which
   });
   const prior=remembered.current[which];
   const canPromote=!!prior.snapshot&&
    (peerDutyIds[which]??'').startsWith('block:')&&
    mayPromoteHeadwaySnapshot({
-    previousPeerTrip:prior.peerTripId,nextPeerTrip:peer.tripId,
+    previousPeerTrip:prior.peerTripId,nextPeerTrip:datedTripKey(peer.tripId,peer.serviceDate??date),
     previousOwnDuty:prior.ownDutyId,nextOwnDuty:ownDutyId||'trip:'+tripId,
     previousKey:prior.snapshot.key,nextKey:stableKey
    });
@@ -151,7 +154,7 @@ export default function HeadwayDetails({planned,loading,live,features,selected,d
     snapshots.current.delete(snapshots.current.keys().next().value!);
   }
   remembered.current[which]={
-   snapshot:stable.snapshot,peerTripId:peer.tripId,
+   snapshot:stable.snapshot,peerTripId:datedTripKey(peer.tripId,peer.serviceDate??date),
    ownDutyId:ownDutyId||'trip:'+tripId
   };
   const verified=stable.quality==='live';

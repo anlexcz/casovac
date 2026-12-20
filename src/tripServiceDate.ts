@@ -36,3 +36,10 @@ export function resolveOnlineTripDate(start:number|null,first:{arrival:string;de
  const matches=datesMatchingStart(start,times);
  return matches.length===1?matches[0]:'';
 }
+/** A dated identity cannot inherit LIVE telemetry from a reused trip ID.
+ * Require the absolute start to match one of its first scheduled instants. */
+export function matchesScheduledStart(feature:Feature,instants?:number[]):boolean{
+ if(instants===undefined)return true; // legacy undated callers
+ const start=scheduledTripStart(feature);
+ return start!==null&&instants.some(instant=>Math.abs(instant-start)<1000);
+}

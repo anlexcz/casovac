@@ -5,6 +5,7 @@
 import {selectedTripId,routeOf,vehicleId} from './featureUtils.ts';
 import {freshTripPosition} from './plannedPeerPosition.ts';
 import {observationTimestamp} from './remoteTracking.ts';
+import {matchesScheduledStart} from './tripServiceDate.ts';
 import type {Feature} from './featureUtils.ts';
 import type {DutyTrip} from './peerDutyContinuity.ts';
 export type PeerLiveResolution={
@@ -20,7 +21,7 @@ export function selectDutyLive(args:{
  let reason:'missing'|'stale'|'ambiguous'|'vehicle-mismatch'='missing';
  for(const candidate of [...candidates].reverse()){
   const matches=features.filter(f=>selectedTripId(f)===candidate.tripId&&
-   routeOf(f)===candidate.line);
+   routeOf(f)===candidate.line&&matchesScheduledStart(f,candidate.startInstants));
   if(!matches.length)continue;
   // A route snapshot and an exact-trip lookup often contain the SAME vehicle.
   // Duplicated copies are not ambiguous. Prefer the newest actual measurement,

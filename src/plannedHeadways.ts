@@ -3,14 +3,16 @@
  * No LIVE vehicle, order or Golemio token is needed for planned identity.
  */
 import {pidStatic} from './pidStatic.ts';
-import type {PidStaticEngine,PidDeparture,PidTripStop} from './pidStatic.ts';
+import type {PidStaticEngine,PidTripStop} from './pidStatic.ts';
 import {findStaticBlockLinks} from './staticBlockPair.ts';
-import {serviceSeconds,validServiceDate} from './serviceClock.ts';
+import {serviceSeconds,validServiceDate,serviceInstant} from './serviceClock.ts';
+import {departuresInWindow} from './datedDepartures.ts';
+import type {DatedDeparture} from './datedDepartures.ts';
 
 type Source=Pick<PidStaticEngine,'getTripResolved'|'getTripStops'|'getDepartures'|'getRoutes'>&
- Partial<Pick<PidStaticEngine,'getTrip'|'getBlockTrips'>>;
+ Partial<Pick<PidStaticEngine,'getTrip'|'getBlockTrips'|'getManifest'>>;
 export type PlannedPeer={tripId:string;line:string;order:string;scheduledGap:number;
- departureSeconds:number;referenceStopId:string};
+ departureSeconds:number;referenceStopId:string;serviceDate?:string;startInstants?:number[]};
 export type PlannedHeadways={
  ahead:PlannedPeer|null;behind:PlannedPeer|null;
  status:'ready'|'unavailable';reason:string;considered:number;
@@ -101,23 +103,22 @@ export async function findPlannedHeadways(args:{
    return unavailable('Bez LIVE není v blízkosti žádná plánovaná zastávka.');
   actualReference=nearest.s.id;
  }
- const all=await source.getDepartures(actualReference,date);
  const ownIndex=unique(ownStops,actualReference);
  if(ownIndex<0)
   return unavailable('Nejednoznačná referenční nástupní hrana.');
  const ownSeconds=secs(ownStops[ownIndex].departure);
  if(ownSeconds===null)
   return unavailable('Není znám plánovaný odjezd vlastní tramvaje.');
- if(!all.some(d=>d.tripId===tripId&&d.routeId===own.routeId&&
+ const all=await departuresInWindow({source,stopIds:[actualReference],date,seconds:ownSeconds,before:maxGapSeconds,after:maxGapSeconds});
+ if(!all.some(d=>d.date===date&&d.tripId===tripId&&d.routeId===own.routeId&&
   d.stopSequence===ownStops[ownIndex].sequence&&d.departureSeconds===ownSeconds))
   return unavailable('Vlastní zastavení nesouhlasí s indexem PID odjezdů.');
  // Bound candidate requests to the closest timetable departures. Include
  // same-identity exclusion and never fabricate an order from trip ID.
- const byDistance=(a:PidDeparture,b:PidDeparture)=>
-  Math.abs(a.departureSeconds-ownSeconds)-Math.abs(b.departureSeconds-ownSeconds);
- const eligible=all.filter(d=>d.tripId!==tripId&&
-  d.date===date&&d.departureSeconds!==ownSeconds&&
-  Math.abs(d.departureSeconds-ownSeconds)<=maxGapSeconds);
+ const byDistance=(a:DatedDeparture,b:DatedDeparture)=>
+  Math.abs(a.referenceSeconds-ownSeconds)-Math.abs(b.referenceSeconds-ownSeconds);
+ const eligible=all.filter(d=>!(d.tripId===tripId&&d.date===date)&&
+  d.referenceSeconds!==ownSeconds);
  // Reserve room for same-route candidates. A busy interchange must not
  // exclude the regular scheduled peers because dozens of routes stop here.
  const same=eligible.filter(d=>d.routeId===own.routeId).sort(byDistance).slice(0,32);
@@ -129,12 +130,12 @@ export async function findPlannedHeadways(args:{
  const batches=Array.from({length:Math.ceil(candidates.length/6)},(_,i)=>
   candidates.slice(i*6,(i+1)*6));
  for(const batch of batches){
-  const loaded=await Promise.all(batch.map(async (d:PidDeparture)=>{
+  const loaded=await Promise.all(batch.map(async (d:DatedDeparture)=>{
    try{
-    const trip=await source.getTripResolved(d.tripId,date);
-    if(!trip||trip.id!==d.tripId||trip.date!==date||
+    const trip=await source.getTripResolved(d.tripId,d.date);
+    if(!trip||trip.id!==d.tripId||trip.date!==d.date||
        trip.routeId!==d.routeId)return null;
-    const stops=await source.getTripStops(d.tripId,date,trip.routeId);
+    const stops=await source.getTripStops(d.tripId,d.date,trip.routeId);
     if(!stops||stops.length!==trip.stopTimes.length)return null;
     const index=unique(stops,actualReference);
     if(!validStop(stops,index,actualReference,d.departureSeconds)||
@@ -148,19 +149,20 @@ export async function findPlannedHeadways(args:{
      if(!otherLine||!await verifiedCrossRouteBoundary({
       ownLine:line,ownIndex,ownLength:ownStops.length,
       peerLine:otherLine,peerIndex:index,peerLength:stops.length,
-      peerTripId:d.tripId,date,source
+      peerTripId:d.tripId,date:d.date,source
      }))return null;
     }
-    return d;
+    const startInstants=(trip.stopTimes[0]?.slice(1,3)??[]).map(t=>serviceInstant(d.date,Number(t))).filter((t):t is number=>t!==null);
+    return {...d,startInstants};
    }catch{return null;}
   }));
   for(const d of loaded){
    if(!d)continue;
    considered++;
-   const diff=d.departureSeconds-ownSeconds;
+   const diff=d.referenceSeconds-ownSeconds;
    const peer:PlannedPeer={tripId:d.tripId,
     line:routes[d.routeId]?.[0]??line,order:'',
-    scheduledGap:Math.abs(diff),departureSeconds:d.departureSeconds,
+    scheduledGap:Math.abs(diff),departureSeconds:d.departureSeconds,serviceDate:d.date,startInstants:d.startInstants,
     referenceStopId:actualReference};
    // Equal-gap ambiguous candidates must not be broken by arbitrary API order.
    if(diff<0){
