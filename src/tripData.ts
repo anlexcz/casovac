@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {auditedFetch} from './networkAudit.ts';
+import {golemioJson} from './golemioClient.ts';
 import {loadVerifiedStaticTrip} from './staticTripAdapter.ts';
 import {resolveOnlineTripDate,inspectStaticTripDate} from './tripServiceDate.ts';
 import {validServiceDate} from './serviceClock.ts';
@@ -112,15 +112,14 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
       // Never show incomplete static shapes as a usable tracked trip.
      }
     }
+    if(abort.signal.aborted)return;
     const url=new URL('https://api.golemio.cz/v2/public/gtfs/trips/'+encodeURIComponent(tripId));
     if(resolvedDate)url.searchParams.set('date',resolvedDate);
     url.searchParams.append('scopes[]','info');
     url.searchParams.append('scopes[]','stop_times');
     url.searchParams.append('scopes[]','shapes');
-    const headers={'X-Access-Token':token};
-    const response=await auditedFetch(url,{headers,cache:'no-store',signal:abort.signal},'tripData');
-    if(!response.ok)throw new Error('Detail tripu: HTTP '+response.status);
-    const data:unknown=await response.json();
+    const data=await golemioJson<unknown>(url.toString(),token,resolvedDate?6*3600000:0,'medium',
+     {signal:abort.signal,source:'tripData'});
     if(abort.signal.aborted)return;
     const obj=data as RecordValue;
     if(typeof obj.trip_id==='string'&&obj.trip_id!==tripId)throw new Error('Online detail patří jinému tripu.');
@@ -133,9 +132,9 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
      // A usable timetable without stop_id cannot drive departureboards.
      // The backup endpoint might expose the missing authoritative platform ID.
      try{
-      const fallback=await auditedFetch('https://api.golemio.cz/v2/gtfs/stoptimes/'+encodeURIComponent(tripId),{headers,cache:'no-store',signal:abort.signal},'tripData-fallback');
-      if(fallback.ok){
-       const item:unknown=await fallback.json();
+      const item=await golemioJson<unknown>('https://api.golemio.cz/v2/gtfs/stoptimes/'+encodeURIComponent(tripId),
+       token,0,'medium',{signal:abort.signal,source:'tripData-fallback'});
+      if(!abort.signal.aborted){
        const alternative=parseStops(item);
        if(!stops.length){stops=alternative;source='GTFS stop_times';}
        else {
@@ -143,7 +142,7 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
         if(completed.some((stop,i)=>!!stop.id&&!stops[i].id))source+=' + ověřená ID z GTFS stop_times';
         stops=completed;
        }
-      }else fallbackError='Záložní stop_times HTTP '+fallback.status;
+      }
      }catch(e){
       if(abort.signal.aborted)return;
       fallbackError='Záložní stop_times: '+(e instanceof Error?e.message:String(e));

@@ -47,10 +47,10 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
  };
  useEffect(()=>{
   if(!identity){setState({key:'',pair:null,previousPair:null,loading:false,reason:''});return;}
-  let live=true;
+  let live=true;const controller=new AbortController();
   setState({key:identity,pair:retained(),previousPair:null,
    loading:true,reason:'Ověřuji block_id navazujících tripů.'});
-  const get=(id:string)=>golemioJson<OnlineTripDetail>(detailUrl(id,date),token,10*60000,'low');
+  const get=(id:string)=>golemioJson<OnlineTripDetail>(detailUrl(id,date),token,10*60000,'low',{signal:controller.signal,source:'onlineBlockPair'});
   void (async()=>{
    try{
     // Static-first on an explicitly resolved trip day, including after midnight.
@@ -69,6 +69,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
       }
      }catch{/* Static data unavailable or inconsistent; use online discovery. */}
     }
+    if(!live)return;
     const current=await get(tripId);
     if(!live)return;
     if(!current?.block_id){
@@ -91,6 +92,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
     // The first trip ID is itself the block_id in observed PID chained trips.
     // When launched during the second trip, retrieve the first directly,
     // even when after_track has already disappeared from vehiclepositions.
+    if(!live)return;
     if(current.block_id!==tripId&&!matches.some(m=>m.trip.tripId===current.block_id)){
      try{
       const earlier=await get(current.block_id);
@@ -106,6 +108,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
     // If the companion is not yet present in vehiclepositions, ask the
     // online GTFS list for trips serving the common terminal on this date.
     // This is a single on-demand lookup, not a downloaded GTFS archive.
+    if(!live)return;
     if(!findVerifiedBlockPair({tripId,line,start:null,detail:current},matches,true)){
      const stops=parseStops(current);
      const terminalId=stops[stops.length-1]?.id;
@@ -115,13 +118,14 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
        url.searchParams.set('date',date);
        url.searchParams.set('stopId',terminalId);
        url.searchParams.set('limit','2000');
-       const found=await golemioJson<unknown>(url.toString(),token,15*60000,'low');
+       const found=await golemioJson<unknown>(url.toString(),token,15*60000,'low',{signal:controller.signal,source:'onlineBlockPair'});
        if(Array.isArray(found)){
         const possibilities=(found as OnlineTripDetail[]).filter(item=>
          item.trip_id!==tripId&&item.block_id===current.block_id&&
          !!item.trip_id&&String((item as OnlineTripDetail&{route_id?:string}).route_id??'')!=='L'+line);
         // Only inspect the small set of trips sharing the exact block ID.
         for(const possible of possibilities.slice(0,8)){
+         if(!live)return;
          try{
           const detail=await get(possible.trip_id!);
           const companionLine=detail.route?.route_short_name??'';
@@ -146,7 +150,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
     if(live)setState({key:identity,pair:retained(),previousPair:null,loading:false,reason:e instanceof Error?e.message:String(e)});
    }
   })();
-  return()=>{live=false;};
+  return()=>{live=false;controller.abort();};
  },[identity,tripId,line,token,date]);
  return state.key===identity?state:{key:identity,
   pair:saved.current?.tripId===tripId&&saved.current?.date===date?saved.current.pair:null,

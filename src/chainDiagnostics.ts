@@ -46,7 +46,7 @@ export function useChainDiagnostics(args:{
    setSnapshot(null);
    return;
   }
-  let alive=true;
+  let alive=true;const controller=new AbortController();
   let busy=false;
   const run=async()=>{
    if(busy)return;
@@ -61,7 +61,7 @@ export function useChainDiagnostics(args:{
     url.searchParams.set('routeShortName',paired);
     url.searchParams.set('includeNotTracking','true');
     url.searchParams.set('limit','1000');
-    const response:unknown=await golemioJson<unknown>(url.toString(),token,30000);
+    const response:unknown=await golemioJson<unknown>(url.toString(),token,30000,'medium',{signal:controller.signal,source:'chainDiagnostics'});
     if(!response||typeof response!=='object'||!Array.isArray((response as Obj).features)){
      throw new Error('Neplatná odpověď Golemia pro návaznou linku.');
     }
@@ -88,7 +88,7 @@ export function useChainDiagnostics(args:{
   };
   void run();
   const interval=setInterval(()=>void run(),40000);
-  return()=>{alive=false;clearInterval(interval);};
+  return()=>{alive=false;controller.abort();clearInterval(interval);};
  // Only restart if identity or recording mode changes, not every second.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[enabled,line,order,paired,known,token,record]);

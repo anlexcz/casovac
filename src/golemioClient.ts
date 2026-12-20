@@ -1,90 +1,289 @@
 import {recordNetworkEvent} from './networkAudit.ts';
 
-/**
- * Browser-side Golemio coordinator. Interactive vehicle lists and the running
- * timer are high priority. Optional GTFS stop-name decoration is low priority.
+/** One browser-tab coordinator for all Golemio JSON GETs. Cache freshness,
+ * subscriber deadline and HTTP attempt timeout are three different clocks.
+ * No HTTP error or canceled response may populate the successful cache.
  */
+export type GolemioPriority='high'|'medium'|'low';
+export type GolemioRequestOptions={signal?:AbortSignal;source?:string;maxWaitMs?:number};
+const rank:Record<GolemioPriority,number>={high:0,medium:1,low:2};
+const DEADLINES:Record<GolemioPriority,number>={high:24000,medium:35000,low:45000};
+const SPACING_MS=500; // <=16 starts per 8s, including retries/preemptions.
+const ATTEMPT_TIMEOUT_MS=8000;
+const MAX_PENDING=128;
+const MAX_CACHE=160;
 type Entry={value:unknown;at:number};
-type Job={key:string;url:string;token:string;ttlMs:number;priority:number;resolve:(value:unknown)=>void;reject:(reason:unknown)=>void};
-const cache=new Map<string,Entry>();
-const inFlight=new Map<string,Promise<unknown>>();
-const queue:Job[]=[];
-let running=false;
-let nextRequestAt=0;
-let cooldownUntil=0;
-// Public PID API default limit: 20 requests per 8 seconds. 500 ms
-// spacing stays under this rate while improving interactive responsiveness.
-const SPACING_MS=500;
-const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+type Timer=ReturnType<typeof setTimeout>;
+type Subscriber={priority:number;deadline:number;source:string;ttlMs:number;
+ resolve:(value:unknown)=>void;reject:(reason:unknown)=>void;cleanup:()=>void};
+type Job={key:string;url:string;token:string;sequence:number;notBefore:number;
+ subscribers:Set<Subscriber>;retries:number;preemptions:number};
+type Attempt={job:Job;controller:AbortController;interruption:'preempt'|'orphan'|null};
+type CoordinatorOptions={fetcher?:typeof fetch;spacingMs?:number;attemptTimeoutMs?:number;
+ retryBaseMs?:number;random?:()=>number;maxPending?:number};
+
 export class GolemioLimitError extends Error{
- constructor(public readonly waitSeconds:number){
+ readonly waitSeconds:number;
+ constructor(waitSeconds:number){
   super('Golemio dočasně omezilo požadavky. Další pokus přibližně za '+waitSeconds+' s.');
-  this.name='GolemioLimitError';
+  this.name='GolemioLimitError';this.waitSeconds=waitSeconds;
  }
 }
-function retryAfter(response:Response):number{
- const after=response.headers.get('Retry-After');
- const seconds=after&&/^\d+$/.test(after)?Number(after):NaN;
- const date=after&&!Number.isFinite(seconds)?Date.parse(after):NaN;
- return Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():90000;
+export class GolemioHttpError extends Error{
+ readonly status:number;readonly retryDelayMs:number|null;
+ constructor(status:number,retryDelayMs:number|null=null){
+  super('Golemio HTTP '+status);this.name='GolemioHttpError';this.status=status;this.retryDelayMs=retryDelayMs;
+ }
 }
-async function drain(){
- if(running)return;
- running=true;
- try{
-  while(queue.length){
-   // Select priority at execution time, not submission time.
-   queue.sort((a,b)=>a.priority-b.priority);
-   const job=queue.shift()!;
-   const old=cache.get(job.key);
-   if(old&&Date.now()-old.at<job.ttlMs){recordNetworkEvent({source:'golemioClient',url:job.url,kind:'cache',ttlMs:job.ttlMs});job.resolve(old.value);continue;}
-   if(Date.now()<cooldownUntil){
-    recordNetworkEvent({source:'golemioClient',url:job.url,kind:'rejected',status:429,ttlMs:job.ttlMs});job.reject(new GolemioLimitError(Math.ceil((cooldownUntil-Date.now())/1000)));continue;
-   }
-   await sleep(Math.max(0,nextRequestAt-Date.now()));
-   if(Date.now()<cooldownUntil){
-    job.reject(new GolemioLimitError(Math.ceil((cooldownUntil-Date.now())/1000)));continue;
-   }
-   nextRequestAt=Date.now()+SPACING_MS;
-   const startedAt=Date.now();
-   let httpStatus:number|null=null;
-   try{
-    const response=await fetch(job.url,{headers:{'X-Access-Token':job.token},cache:'no-store'});
-    httpStatus=response.status;
-    recordNetworkEvent({source:'golemioClient',url:job.url,kind:'http',status:httpStatus,durationMs:Date.now()-startedAt,ttlMs:job.ttlMs});
-    if(response.status===429){
-     cooldownUntil=Date.now()+Math.max(30000,Math.min(300000,retryAfter(response)));
-     throw new GolemioLimitError(Math.ceil((cooldownUntil-Date.now())/1000));
-    }
-    if(!response.ok)throw Error('Golemio HTTP '+response.status);
-    const value:unknown=await response.json();
-    cache.set(job.key,{value,at:Date.now()});
-    if(cache.size>160){
-     const oldest=[...cache.entries()].sort((a,b)=>a[1].at-b[1].at).slice(0,40);
-     for(const [key] of oldest)cache.delete(key);
-    }
-    job.resolve(value);
-   }catch(e){
-    if(httpStatus===null)recordNetworkEvent({source:'golemioClient',url:job.url,kind:'http',durationMs:Date.now()-startedAt,ttlMs:job.ttlMs});
-    job.reject(e);
-   }
+export class GolemioTimeoutError extends Error{
+ constructor(){super('Golemio neodpovědělo v časovém limitu.');this.name='GolemioTimeoutError';}
+}
+export class GolemioQueueError extends Error{
+ constructor(message='Požadavek na Golemio vypršel ve frontě.'){super(message);this.name='GolemioQueueError';}
+}
+class GolemioTransportError extends Error{
+ constructor(){super('Golemio je dočasně nedostupné (síťová chyba).');this.name='GolemioTransportError';}
+}
+const abortError=()=>new DOMException('Požadavek už není aktuální.','AbortError');
+const retryAfter=(response:Response):number|null=>{
+ const after=response.headers.get('Retry-After')?.trim()??'';
+ if(/^\d+$/.test(after)){
+  const ms=Number(after)*1000;
+  return Number.isFinite(ms)?ms:null;
+ }
+ if(!after)return null;
+ const date=Date.parse(after);
+ return Number.isFinite(date)?Math.max(0,date-Date.now()):null;
+};
+// Preserve the relative order of repeated keys (e.g. scopes[]/ids[]).
+// Requests with the same parameters in a different order share one job.
+function canonicalUrl(raw:string):string{
+ const url=new URL(raw);
+ if(url.origin!=='https://api.golemio.cz'||url.username||url.password)
+  throw Error('Neplatný endpoint Golemio.');
+ url.hash='';url.searchParams.sort();return url.toString();
+}
+const transient=(error:unknown)=>error instanceof GolemioTimeoutError||
+ error instanceof GolemioTransportError||error instanceof GolemioHttpError&&[500,502,503,504].includes(error.status);
+const priority=(job:Job)=>Math.min(...[...job.subscribers].map(s=>s.priority));
+
+export class GolemioCoordinator{
+ private cache=new Map<string,Entry>();
+ private jobs=new Map<string,Job>();
+ private active:Attempt|null=null;
+ private nextRequestAt=0;
+ private cooldownUntil=0;
+ private sequence=0;
+ private wake:Timer|undefined;
+ private scheduled=false;
+ private readonly fetcher:typeof fetch;
+ private readonly spacingMs:number;
+ private readonly attemptTimeoutMs:number;
+ private readonly retryBaseMs:number;
+ private readonly random:()=>number;
+ private readonly maxPending:number;
+ constructor(options:CoordinatorOptions={}){
+  this.fetcher=options.fetcher??((input,init)=>globalThis.fetch(input,init));
+  this.spacingMs=options.spacingMs??SPACING_MS;
+  this.attemptTimeoutMs=options.attemptTimeoutMs??ATTEMPT_TIMEOUT_MS;
+  this.retryBaseMs=options.retryBaseMs??500;
+  this.random=options.random??Math.random;
+  this.maxPending=options.maxPending??MAX_PENDING;
+ }
+ // Monotonic time is independent of changes to the device's calendar clock.
+ private now(){return performance.now();}
+ cooldownSeconds(){return Math.max(0,Math.ceil((this.cooldownUntil-this.now())/1000));}
+ private log(job:Job,kind:'http'|'cache'|'coalesced'|'rejected',
+  extra:{status?:number|null;durationMs?:number}={}){
+  const first=[...job.subscribers].sort((a,b)=>a.priority-b.priority)[0];
+  recordNetworkEvent({source:first?.source??'golemioClient',url:job.url,kind,ttlMs:first?.ttlMs,...extra});
+ }
+ private kick(){
+  if(this.scheduled)return;
+  this.scheduled=true;
+  queueMicrotask(()=>{this.scheduled=false;this.pump();});
+ }
+ private scheduleAt(at:number){
+  if(this.wake!==undefined)clearTimeout(this.wake);
+  this.wake=setTimeout(()=>{this.wake=undefined;this.kick();},Math.max(0,Math.ceil(at-this.now())));
+ }
+ private dropIfEmpty(job:Job){
+  if(job.subscribers.size)return;
+  if(this.jobs.get(job.key)===job)this.jobs.delete(job.key);
+  if(this.active?.job===job&&!this.active.interruption){
+   this.active.interruption='orphan';this.active.controller.abort();
   }
- }finally{running=false;if(queue.length)void drain();}
+  this.kick();
+ }
+ private remove(job:Job,subscriber:Subscriber,error:unknown){
+  if(!job.subscribers.delete(subscriber))return;
+  subscriber.cleanup();subscriber.reject(error);this.dropIfEmpty(job);
+  // A canceled high-priority subscriber must not leave a promoted low job.
+  this.kick();
+ }
+ private finish(job:Job,value:unknown,error?:unknown){
+  if(this.jobs.get(job.key)===job)this.jobs.delete(job.key);
+  const subscribers=[...job.subscribers];job.subscribers.clear();
+  for(const s of subscribers){
+   s.cleanup();
+   if(s.deadline<=this.now())s.reject(new GolemioQueueError());
+   else if(error!==undefined)s.reject(error);
+   else s.resolve(value);
+  }
+  this.kick();
+ }
+ private expire(){
+  const now=this.now();
+  for(const job of this.jobs.values())for(const subscriber of job.subscribers)
+   if(subscriber.deadline<=now)this.remove(job,subscriber,new GolemioQueueError());
+ }
+ request<T>(rawUrl:string,token:string,ttlMs:number,level:GolemioPriority='high',
+  options:GolemioRequestOptions={}):Promise<T>{
+  if(options.signal?.aborted)return Promise.reject(abortError());
+  let url:string;
+  try{url=canonicalUrl(rawUrl);}catch(error){return Promise.reject(error);}
+  const key=JSON.stringify([token,url]),now=this.now(),source=options.source??'golemioClient';
+  this.expire();
+  const old=this.cache.get(key);
+  if(old&&ttlMs>0&&now-old.at<ttlMs){
+   recordNetworkEvent({source,url,kind:'cache',ttlMs});return Promise.resolve(old.value as T);
+  }
+  if(now<this.cooldownUntil){
+   recordNetworkEvent({source,url,kind:'rejected',status:429,ttlMs});
+   return Promise.reject(new GolemioLimitError(this.cooldownSeconds()));
+  }
+  let job=this.jobs.get(key);
+  if(job)recordNetworkEvent({source,url,kind:'coalesced',ttlMs});
+  else{
+   if(this.jobs.size>=this.maxPending){
+    // Leave room for an urgent request even during a flood of background jobs.
+    const victim=[...this.jobs.values()].filter(j=>j!==this.active?.job&&priority(j)>rank[level])
+     .sort((a,b)=>priority(b)-priority(a)||a.sequence-b.sequence)[0];
+    if(!victim){
+     recordNetworkEvent({source,url,kind:'rejected',ttlMs});
+     return Promise.reject(new GolemioQueueError('Fronta požadavků na Golemio je plná.'));
+    }
+    this.log(victim,'rejected');this.finish(victim,undefined,new GolemioQueueError('Požadavek uvolnil místo důležitějšímu dotazu.'));
+   }
+   job={key,url,token,sequence:this.sequence++,notBefore:now,subscribers:new Set(),retries:0,preemptions:0};
+   this.jobs.set(key,job);
+  }
+  const target=job;
+  const maxWait=options.maxWaitMs!==undefined&&Number.isFinite(options.maxWaitMs)?
+   Math.max(1,Math.min(options.maxWaitMs,DEADLINES[level])):DEADLINES[level];
+  const promise=new Promise<T>((resolve,reject)=>{
+   let timer:Timer;
+   const onAbort=()=>this.remove(target,sub,abortError());
+   const sub:Subscriber={priority:rank[level],deadline:now+maxWait,source,ttlMs,
+    resolve:value=>resolve(value as T),reject,
+    cleanup:()=>{clearTimeout(timer);options.signal?.removeEventListener('abort',onAbort);}};
+   target.subscribers.add(sub);
+   timer=setTimeout(()=>this.remove(target,sub,new GolemioQueueError()),maxWait);
+   options.signal?.addEventListener('abort',onAbort,{once:true});
+   if(options.signal?.aborted)onAbort();
+  });
+  this.kick();return promise;
+ }
+ private pump(){
+  if(this.wake!==undefined){clearTimeout(this.wake);this.wake=undefined;}
+  this.expire();
+  const now=this.now();
+  if(now<this.cooldownUntil){
+   for(const job of this.jobs.values()){
+    this.log(job,'rejected',{status:429});
+    this.finish(job,undefined,new GolemioLimitError(this.cooldownSeconds()));
+   }
+   return;
+  }
+  const queued=[...this.jobs.values()].filter(j=>j!==this.active?.job&&j.subscribers.size);
+  const due=queued.filter(j=>j.notBefore<=now).sort((a,b)=>priority(a)-priority(b)||a.sequence-b.sequence);
+  if(this.active){
+   const current=this.active;
+   if(due.length&&priority(due[0])<priority(current.job)&&!current.interruption){
+    // Interrupt optional work, not the higher-priority live position.
+    // Retry once after urgent work; no endless cancel/requeue loop.
+    current.interruption='preempt';current.controller.abort();
+   }else if(!current.interruption){
+    const future=queued.filter(j=>priority(j)<priority(current.job)&&j.notBefore>now);
+    if(future.length)this.scheduleAt(Math.min(...future.map(j=>j.notBefore)));
+   }
+   return;
+  }
+  if(!queued.length)return;
+  if(!due.length||now<this.nextRequestAt){
+   this.scheduleAt(Math.max(this.nextRequestAt,Math.min(...queued.map(j=>j.notBefore))));return;
+  }
+  const job=due[0],attempt={job,controller:new AbortController(),interruption:null} as Attempt;
+  this.active=attempt;this.nextRequestAt=now+this.spacingMs;
+  void this.run(attempt);
+ }
+ private async run(attempt:Attempt){
+  const {job,controller}=attempt,started=this.now(),signal=controller.signal;
+  const initiator=[...job.subscribers].sort((a,b)=>a.priority-b.priority)[0];
+  let status:number|null=null,timeout=false,timer:Timer|undefined,abortListener:()=>void=()=>{};
+  const interrupted=new Promise<never>((_,reject)=>{
+   abortListener=()=>reject(timeout?new GolemioTimeoutError():abortError());
+   signal.addEventListener('abort',abortListener,{once:true});
+  });
+  timer=setTimeout(()=>{timeout=true;controller.abort();},this.attemptTimeoutMs);
+  // The timeout covers response headers AND body. Race guarantees a stuck
+  // fetch/mock cannot hold the queue even if it neglects AbortSignal.
+  const read=async()=>{
+   let response:Response;
+   try{response=await this.fetcher(job.url,{headers:{'X-Access-Token':job.token},cache:'no-store',signal,redirect:'error'});}
+   catch{if(signal.aborted)throw abortError();throw new GolemioTransportError();}
+   if(signal.aborted)throw abortError();
+   status=response.status;
+   if(status===429){
+    // Respect long server cooldowns; never clamp Retry-After downwards.
+    this.cooldownUntil=Math.max(this.cooldownUntil,this.now()+Math.max(this.spacingMs,1000,retryAfter(response)??90000));
+    throw new GolemioLimitError(this.cooldownSeconds());
+   }
+   if(!response.ok)throw new GolemioHttpError(status,retryAfter(response));
+   let value:unknown;
+   try{value=await response.json();}
+   catch(error){if(signal.aborted)throw abortError();if(error instanceof TypeError)throw new GolemioTransportError();throw error;}
+   if(signal.aborted)throw abortError();return value;
+  };
+  try{
+   const value=await Promise.race([read(),interrupted]);
+   this.expire();
+   if(signal.aborted||!job.subscribers.size||this.jobs.get(job.key)!==job)return;
+   this.cache.set(job.key,{value,at:this.now()});
+   if(this.cache.size>MAX_CACHE){
+    const oldest=[...this.cache.entries()].sort((a,b)=>a[1].at-b[1].at).slice(0,40);
+    for(const [key] of oldest)this.cache.delete(key);
+   }
+   this.finish(job,value);
+  }catch(error){
+   if(!job.subscribers.size||this.jobs.get(job.key)!==job)return;
+   if(attempt.interruption==='preempt'){
+    job.preemptions++;
+    if(job.preemptions>1)this.finish(job,undefined,new GolemioQueueError('Požadavek přerušen kvůli důležitějšímu sledování.'));
+    else job.notBefore=this.now();
+   }else if(transient(error)&&job.retries<1){
+    const jitter=this.retryBaseMs*(1+0.5*this.random());
+    const wait=Math.max(jitter,error instanceof GolemioHttpError?error.retryDelayMs??0:0);
+    const retryAt=this.now()+wait;
+    // Do not wait/retry if every subscriber will already have expired.
+    if([...job.subscribers].some(s=>s.deadline>retryAt)){
+     job.retries++;job.notBefore=retryAt;
+    }else this.finish(job,undefined,error);
+   }else this.finish(job,undefined,error);
+  }finally{
+   if(timer!==undefined)clearTimeout(timer);
+   signal.removeEventListener('abort',abortListener);
+   if(status!==null&&(status<200||status>=300)&&!signal.aborted)controller.abort();
+   recordNetworkEvent({source:initiator?.source??'golemioClient',url:job.url,kind:'http',status,
+    durationMs:this.now()-started,ttlMs:initiator?.ttlMs});
+   if(this.active===attempt)this.active=null;
+   this.kick();
+  }
+ }
 }
-export function golemioJson<T>(url:string,token:string,ttlMs:number,priority:'high'|'low'='high'):Promise<T>{
- const key=token+'|'+url;
- const old=cache.get(key);
- if(old&&Date.now()-old.at<ttlMs){recordNetworkEvent({source:'golemioClient',url,kind:'cache',ttlMs});return Promise.resolve(old.value as T);}
- const existing=inFlight.get(key);
- if(existing){recordNetworkEvent({source:'golemioClient',url,kind:'coalesced',ttlMs});return existing as Promise<T>;}
- // If the server has already asked us to pause, reject immediately rather
- // than showing a spinner for a request that cannot yet be executed.
- if(Date.now()<cooldownUntil){recordNetworkEvent({source:'golemioClient',url,kind:'rejected',status:429,ttlMs});return Promise.reject(new GolemioLimitError(Math.ceil((cooldownUntil-Date.now())/1000)));}
- const promise=new Promise<unknown>((resolve,reject)=>{
-  queue.push({key,url,token,ttlMs,priority:priority==='high'?0:1,resolve,reject});
-  void drain();
- }).finally(()=>inFlight.delete(key));
- inFlight.set(key,promise);
- return promise as Promise<T>;
+const coordinator=new GolemioCoordinator();
+export function golemioJson<T>(url:string,token:string,ttlMs:number,priority:GolemioPriority='high',
+ options:GolemioRequestOptions={}):Promise<T>{
+ return coordinator.request<T>(url,token,ttlMs,priority,options);
 }
-export function golemioCooldownSeconds(){return Math.max(0,Math.ceil((cooldownUntil-Date.now())/1000));}
+export function golemioCooldownSeconds(){return coordinator.cooldownSeconds();}

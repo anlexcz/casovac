@@ -36,7 +36,7 @@ const VEHICLE_RETAIN_MS=NEIGHBOUR_RETAIN_MS;
 const BOARD_TTL=NEIGHBOUR_POLL_MS;
 const BOARD_RETAIN_MS=NEIGHBOUR_RETAIN_MS;
 async function tripStops(
- tripId:string,date:string,token:string,boardStopId:string,routeShortName:string
+ tripId:string,date:string,token:string,boardStopId:string,routeShortName:string,signal:AbortSignal
 ):Promise<Stop[]>{
  // Cache is scoped to the exact BOARD platform and line as well as trip/day:
  // a fallback schedule must never be reused for a different boarding edge.
@@ -53,7 +53,7 @@ async function tripStops(
    if(validServiceDate(date))url.searchParams.set('date',date);
    url.searchParams.set('includeStops','true');
    url.searchParams.set('includeStopTimes','true');
-   const raw=await golemioJson<unknown>(url.toString(),token,date?6*3600000:60000,'low');
+   const raw=await golemioJson<unknown>(url.toString(),token,date?6*3600000:60000,'low',{signal,source:'neighbourDetail'});
    return parseStops(raw);
   }
  });
@@ -68,7 +68,7 @@ async function tripStops(
    'Statický detail okolního tripu ověřen podle dne, linky a nástupní hrany.':
    'Statický detail není dostupný či nesouhlasí, použit původní online detail.'
  });
- if(date&&stops.length){
+ if(!signal.aborted&&date&&stops.length){
   tripCache.set(key,stops);
   if(tripCache.size>240)tripCache.delete(tripCache.keys().next().value!);
  }
@@ -108,15 +108,16 @@ export function useStopNeighbours(args:{
  // operator's departure board, accepting ONLY the exact own trip and time.
  useEffect(()=>{
   if(!enabled||!token||!stop?.name||!!stop.id||!!rememberedPlatform||!ownTripId||ownTripId==='—')return;
-  let active=true;
+  let active=true;const controller=new AbortController();
   const started=Date.now();
   const context={stopId:'',stopName:stop.name,tripId:ownTripId,
    endpoint:'/v2/pid/departureboards · names (platform discovery)'};
   recordNeighbourDiagnostic({...context,at:started,kind:'request',
    note:'Ověřuji nástupní hranu podle trip ID a času JŘ; čas='+
     (stop.arrival||stop.departure)+' (služební den '+date+')'});
-  void golemioJson<DepartureBoard>(departureBoardNameUrl(stop.name,stop.arrival||stop.departure,date),token,12000,'high')
+  void golemioJson<DepartureBoard>(departureBoardNameUrl(stop.name,stop.arrival||stop.departure,date),token,12000,'medium',{signal:controller.signal,source:'neighbourPlatform'})
    .then(board=>{
+    if(!active)return;
     const at=Date.now();
     const resolution=resolveOwnPlatform(board,ownTripId,stop.arrival||stop.departure,date);
     recordNeighbourDiagnostic({...context,at,kind:'response',
@@ -127,12 +128,13 @@ export function useStopNeighbours(args:{
     if(resolution.id)platformCache.set(unresolvedKey,{id:resolution.id,platformCode:resolution.platformCode,at});
     if(active)setResolved({key:unresolvedKey,id:resolution.id,platformCode:resolution.platformCode,error:resolution.reason});
    }).catch(e=>{
+    if(!active)return;
     const message=e instanceof Error?e.message:String(e);
     recordNeighbourDiagnostic({...context,at:Date.now(),kind:'error',
      elapsedMs:Date.now()-started,note:'Vyhledání stop_id: '+message.slice(0,280)});
     if(active)setResolved({key:unresolvedKey,id:'',platformCode:'',error:message});
    });
-  return()=>{active=false;};
+  return()=>{active=false;controller.abort();};
  },[enabled,token,unresolvedKey,stop?.name,stop?.id,stop?.arrival,stop?.departure,ownTripId,!!rememberedPlatform]);
  // The public GTFS trip contains names but often no platform IDs. A
  // short, sequential, low-priority warmup resolves only the next THREE stop
@@ -140,7 +142,7 @@ export function useStopNeighbours(args:{
  useEffect(()=>{
   if(!enabled||!token||!ownFeature||!ownTripId||ownTripId==='—'||
    currentIndex===null||!stops.length)return;
-  let active=true;
+  let active=true;const controller=new AbortController();
   const upcoming=stops.slice(currentIndex+1,currentIndex+1+UPCOMING_STOP_COUNT)
    .map((candidate,offset)=>({candidate,index:currentIndex+1+offset}))
    .filter(({candidate})=>!!candidate.name&&!candidate.id);
@@ -155,7 +157,8 @@ export function useStopNeighbours(args:{
      try{
       const body=await golemioJson<DepartureBoard>(
        departureBoardNameUrl(candidate.name,candidate.arrival||candidate.departure,date),
-       token,60000,'low');
+       token,60000,'low',{signal:controller.signal,source:'neighbourPlatformWarmup'});
+      if(!active)return;
       const resolved=resolveOwnPlatform(body,ownTripId,candidate.arrival||candidate.departure,date);
       if(resolved.id){
        const at=Date.now();
@@ -178,7 +181,7 @@ export function useStopNeighbours(args:{
     }
    })();
   },1500);
-  return()=>{active=false;window.clearTimeout(timer);};
+  return()=>{active=false;controller.abort();window.clearTimeout(timer);};
  },[enabled,token,ownTripId,date,currentIndex,stops,!!ownFeature]);
  // A stop advance starts a new 60-second refresh cycle. A further advance
  // within that minute restarts it; do not align requests to wall-clock minutes.
@@ -238,7 +241,7 @@ export function useStopNeighbours(args:{
    });
    setBoardState(EMPTY);return;
   }
-  let valid=true;
+  let valid=true;const controller=new AbortController();
   const old=boardCache.get(boardId(date||'online:'+liveDate,selectedStopId,stop?.arrival||stop?.departure||''));
   const started=Date.now();
   const context={stopId:selectedStopId,stopName:stop?.name??'',tripId:ownTripId,
@@ -255,7 +258,7 @@ export function useStopNeighbours(args:{
   }));
   const ownSeconds=gtfsSeconds(stop?.arrival||stop?.departure||'');
   const fallback=()=>token?
-   golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,60000,'high'):
+   golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,60000,'medium',{signal:controller.signal,source:'neighbourBoard'}):
    Promise.reject(Error('Bez statického PID GTFS nelze načíst odjezdy bez API klíče.'));
   const source=ownSeconds===null||!date?fallback():
    staticNeighbourBoard(selectedStopId,date,ownSeconds).catch(fallback);
@@ -287,14 +290,14 @@ export function useStopNeighbours(args:{
    });
    if(valid)setBoardState(prev=>({...prev,key,loading:false,error:message}));
   });
-  return()=>{valid=false;};
+  return()=>{valid=false;controller.abort();};
  },[enabled,token,key,selectedStopId,date,refreshCycle,resolved.key,resolved.error]);
 
  // Static departures and a bounded shared LIVE snapshot for four future stops.
  // A preview two stops ahead must open from warm data, not a new batch.
  useEffect(()=>{
   if(!enabled||!token||!date||currentIndex===null||!stops.length)return;
-  let alive=true;
+  let alive=true;const controller=new AbortController();
   const upcoming=stops.slice(currentIndex,currentIndex+1+UPCOMING_STOP_COUNT).filter(s=>!!s.id);
   const timer=window.setTimeout(()=>{
    void (async()=>{
@@ -324,14 +327,14 @@ export function useStopNeighbours(args:{
        const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
        url.searchParams.set('routeShortName',line);
        url.searchParams.set('limit','1000');
-       const response=await golemioJson<unknown>(url.toString(),token,60000,'low');
+       const response=await golemioJson<unknown>(url.toString(),token,60000,'low',{signal:controller.signal,source:'neighbourVehicleWarmup'});
        if(alive)vehicleCache.set(line,{features:collectFeatures(response),at:Date.now()});
       }catch{/* Optional ahead-of-time LIVE does not block the timer. */}
      }));
     }
    })();
   },350);
-  return()=>{alive=false;window.clearTimeout(timer);};
+  return()=>{alive=false;controller.abort();window.clearTimeout(timer);};
  // A fresh minute updates the bounded LIVE subset; static boards stay cached.
  },[enabled,token,ownTripId,date,currentIndex,stops,refreshCycle,ownFeature?routeOf(ownFeature):'']);
 
@@ -355,7 +358,7 @@ export function useStopNeighbours(args:{
   if(!enabled||!readyBoard)return;
   if(!token){setLive({key,features:[],complete:true,failed:true});return;}
   if(!routes.length){setLive({key,features:knownFeatures,complete:true,failed:false});return;}
-  let active=true;
+  let active=true;const controller=new AbortController();
   const ownLine=ownFeature?routeOf(ownFeature):'';
   const initial=new Map(knownFeatures.map(f=>[featureKey(f),f]));
   const toFetch:string[]=[];
@@ -380,7 +383,7 @@ export function useStopNeighbours(args:{
   // cache, never reshuffle the visible list part-way through the batch.
   void (async()=>{
    let failed=false;
-   for(let start=0;start<toFetch.length;start+=3){
+   for(let start=0;start<toFetch.length&&active;start+=3){
     const batch=toFetch.slice(start,start+3);
     const values=await Promise.all(batch.map(async line=>{
      const started=Date.now();
@@ -390,7 +393,8 @@ export function useStopNeighbours(args:{
       const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
       url.searchParams.set('routeShortName',line);
       url.searchParams.set('limit','1000');
-      const response=await golemioJson<unknown>(url.toString(),token,60000,'low');
+      const response=await golemioJson<unknown>(url.toString(),token,60000,'medium',{signal:controller.signal,source:'neighbourVehicles'});
+      if(!active)return [] as Feature[];
       const fetched=collectFeatures(response);
       // HTTP 200 with no matching vehicles does not prove previously seen
       // vehicles ceased to exist; keep their last observation for 3 cycles.
@@ -403,6 +407,7 @@ export function useStopNeighbours(args:{
        note:'Vehiclepositions prepared as one coordinated batch'});
       return vehicleCache.get(line)?.features??fetched;
      }catch(e){
+      if(!active)return [] as Feature[];
       failed=true;
       recordNeighbourDiagnostic({...context,kind:'error',at:Date.now(),
        elapsedMs:Date.now()-started,note:'Vehicle enrichment: '+
@@ -417,7 +422,7 @@ export function useStopNeighbours(args:{
    }
    if(active)setLive({key,features:[...initial.values()],complete:true,failed});
   })();
-  return()=>{active=false;};
+  return()=>{active=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[enabled,token,key,routeKey,refreshCycle]);
 
@@ -427,7 +432,7 @@ export function useStopNeighbours(args:{
  useEffect(()=>{
   if(!enabled||!readyBoard||!effectiveStop||index===null||
    live.key!==key||!live.complete)return;
-  let alive=true;
+  let alive=true;const controller=new AbortController();
   const ownSeconds=gtfsSeconds(effectiveStop.arrival||effectiveStop.departure||'')??0;
   const liveIds=new Set(live.features.map(selectedTripId));
   const physical=new Set(readyBoard.physicalStopIds?.includes(selectedStopId)?readyBoard.physicalStopIds:[selectedStopId]);
@@ -448,17 +453,17 @@ export function useStopNeighbours(args:{
    complete:old.key===key&&old.complete}));
   void (async()=>{
    const found=new Map<string,Stop[]>();
-   for(let start=0;start<candidates.length;start+=4){
+   for(let start=0;start<candidates.length&&alive;start+=4){
     const batch=candidates.slice(start,start+4);
     const values=await Promise.all(batch.map(candidate=>
-     tripStops(candidate.id,candidate.date,token,candidate.stopId,candidate.line).catch(()=>[])));
+     tripStops(candidate.id,candidate.date,token,candidate.stopId,candidate.line,controller.signal).catch(()=>[])));
     if(!alive)return;
     batch.forEach((candidate,i)=>{if(values[i].length)found.set(candidate.key,values[i]);});
    }
    if(alive)setDetail(old=>({key,stops:new Map([
     ...(old.key===key?[...old.stops]:[]),...found]),complete:true}));
   })();
-  return()=>{alive=false;};
+  return()=>{alive=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[enabled,token,key,readyBoard,date,live.key,live.complete,live.features]);
 
@@ -527,7 +532,7 @@ export function useStopNeighbours(args:{
    note:'Ruční test bez ohledu na automatické zapnutí. ids[]='+selectedStopId});
   try{
    const body=await golemioJson<DepartureBoard>(
-    departureBoardUrl([selectedStopId]),token,0,'high');
+    departureBoardUrl([selectedStopId]),token,0,'low',{source:'neighbourDiagnostic'});
    recordNeighbourDiagnostic({...context,at:Date.now(),kind:'response',
     elapsedMs:Date.now()-nowAt,
     shape:summarizeNeighbourBoardResponse(body),

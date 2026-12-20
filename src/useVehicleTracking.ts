@@ -51,7 +51,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    try{
     const url=new URL(API);url.searchParams.set('routeShortName',active![0]);url.searchParams.set('limit','1000');
     url.searchParams.set('includeNotTracking','true');
-    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),12000);
+    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),12000,'high',{signal:controller.signal,source:'ownVehicle'});
     if(!alive||controller.signal.aborted)return;
     if(!data||typeof data!=='object'||!Array.isArray((data as Obj).features))throw Error('Neplatná odpověď živých poloh');
     if(alive&&generation===requestRef.current){
@@ -97,7 +97,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        const globalUrl=new URL(API);
        globalUrl.searchParams.set('includeNotTracking','true');
        globalUrl.searchParams.set('limit','3000');
-       const body:unknown=await golemioJson<unknown>(globalUrl.toString(),token.trim(),30000);
+       const body:unknown=await golemioJson<unknown>(globalUrl.toString(),token.trim(),30000,'high',{signal:controller.signal,source:'ownVehicle-fallback'});
        if(!controller.signal.aborted){
         const all=body&&typeof body==='object'&&Array.isArray((body as Obj).features)?
          (body as {features:Feature[]}).features:[];
@@ -116,6 +116,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        }
       }catch(e){if(controller.signal.aborted)throw e;queryMode='globalScanError';}
      }
+     if(!alive||controller.signal.aborted)return;
      if(related)setRelatedVehicle(related);
      // The initial response and its non-tracking fallback are kept separate for
      // diagnostics: a vehicle may exist in one but not in the other.
@@ -162,7 +163,9 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    finally{busy=false;if(alive)setLoading(false);}
   }
   void refresh();const timer=setInterval(()=>void refresh(),OWN_VEHICLE_POLL_MS);
-  return()=>{alive=false;clearInterval(timer);controller.abort();};
+  const reconnect=()=>void refresh();
+  window.addEventListener('online',reconnect);
+  return()=>{alive=false;clearInterval(timer);window.removeEventListener('online',reconnect);controller.abort();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
  return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading};
 }

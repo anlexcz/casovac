@@ -99,7 +99,7 @@ export function usePlannedPeerPositions(args:{
  remember('ahead',ahead);remember('behind',behind);
  useEffect(()=>{
   if(!key||!candidatesKey){setRemote({key:'',values:[],updatedAt:0,loading:false});return;}
-  let alive=true;
+  let alive=true;const controller=new AbortController();
   const distinct=[...new Map(jobs.map(j=>[datedTripKey(j.tripId,j.date),j])).values()];
   // Prefer existing line snapshot when it is fresh. Fetch only missing
   // exact trips, including a successor that crossed a route boundary.
@@ -111,7 +111,7 @@ export function usePlannedPeerPositions(args:{
   }
   void Promise.all(missing.map(async p=>{
    try{
-    const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,60000,'low');
+    const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,60000,'medium',{signal:controller.signal,source:'plannedPeerPositions'});
     return exactTripPosition(response,{tripId:p.tripId,line:p.line,
      order:'',scheduledGap:0,departureSeconds:p.startSeconds,referenceStopId:'',serviceDate:p.date,startInstants:p.startInstants});
    }catch{return null;}
@@ -128,7 +128,7 @@ export function usePlannedPeerPositions(args:{
    ].map(v=>[JSON.stringify([selectedTripId(v),scheduledTripStart(v)]),v])).values()],
     updatedAt:received,loading:false}));
   });
-  return()=>{alive=false;};
+  return()=>{alive=false;controller.abort();};
  // One immediate fetch on selection and then at most once per minute.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key,candidatesKey,minute,token]);
