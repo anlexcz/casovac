@@ -4,6 +4,7 @@ import {readLastSeen,saveLastSeen} from './lastSeen';
 import type {LastSeen} from './lastSeen';
 import {vehicleId} from './featureUtils';
 import type {Feature,Obj} from './featureUtils';
+import {hasConfirmedHandoffBoundary} from './chainHandoff';
 import type {PlannedHandoff} from './chainHandoff';
 import type {Stop} from './tripData';
 import type {HandoffFallback} from './useVehicleTracking';
@@ -22,7 +23,7 @@ type Inputs={
  trip:{tripId:string;stops:Stop[]};
  tripId:string;
  manual:number|null;
- displayedIndex:number|null;
+ confirmedIndex:number|null;
  currentTripState:string;
   handoffFallbackRef:MutableRefObject<HandoffFallback|null>;
  recorder:ReturnType<typeof useRecorder>;
@@ -37,19 +38,14 @@ type Inputs={
  setActive:Setter<[string,string]|null>;
 };
 export function useChainHandoff({
- enabled=true,active,chosen,plannedHandoff,continuity,nextTrip,trip,tripId,manual,displayedIndex,currentTripState,
+ enabled=true,active,chosen,plannedHandoff,continuity,nextTrip,trip,tripId,manual,confirmedIndex,currentTripState,
  handoffFallbackRef,recorder,setLastHandoff,setSelectedTrip,setManual,setExpanded,
  setFeatures,setLastSeen,setLastFetch,setQuery,setActive
 }:Inputs){
  const nextState=plannedHandoff?.next.state??'';
- const successorActive=nextState==='at_stop'||nextState==='on_track';
- const successorPrepared=successorActive||nextState.startsWith('before_track');
  const completedPrevious=currentTripState.startsWith('after_track');
- const atTransition=displayedIndex!==null&&displayedIndex>=trip.stops.length-1;
- // Do not switch on departure from the penultimate platform. Switching on
- // planned successor preparation is allowed only after the previous trip ends.
- const transferConfirmed=(completedPrevious&&successorPrepared)||
-  (atTransition&&successorActive);
+ const transferConfirmed=hasConfirmedHandoffBoundary({currentTripState,nextState,
+  confirmedIndex,stopsCount:trip.stops.length});
  const handoffReady=enabled&&!!active&&!!chosen&&!!plannedHandoff&&
   continuity.ok&&transferConfirmed&&
   nextTrip.tripId===plannedHandoff.next.tripId&&!nextTrip.loading&&

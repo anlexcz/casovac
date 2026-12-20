@@ -210,11 +210,6 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[trip.tripId,trip.raw,trip.stops.length,recorder.session?.id]);
  const position=manual??(compatible?(departureDetection.phase==='waiting'?remote.index??pos.confirmedIndex??pos.baseIndex:departureDetection.displayIndex):remote.index);
- const current=position!==null?trip.stops[position]:undefined;
- const departure=current?.departure||current?.arrival||'';
- // The departure countdown is ONLY wall-clock time versus the planned GTFS time.
- // LIVE freshness decides which stop is selected, never whether this clock runs.
- const seconds=position!==null&&departure?countdownSeconds(departure,now):null;
  const destination=trip.headsign||'Směr nezjištěn';
  const firstStop=trip.stops[0];
  const firstStopDistance=firstStop&&vehicleCoords&&firstStop.lat!==null&&firstStop.lon!==null?
@@ -245,7 +240,7 @@ export function useAppController(){
  });
  useChainHandoff({
   enabled:!trackedService?.verified,active,chosen,plannedHandoff,continuity,nextTrip,trip,tripId,manual,
-  displayedIndex:remoteProgress.index,currentTripState:lifecycle,
+  confirmedIndex:remoteProgress.confirmedIndex,currentTripState:lifecycle,
   handoffFallbackRef,recorder,setLastHandoff,setSelectedTrip,setManual,setExpanded,
   setFeatures,setLastSeen,setLastFetch,setQuery,setActive
  });
@@ -303,7 +298,6 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[coreTracking.key,coreCandidate?.tripId,coreCandidate?.route,
   coreCandidate?.observedAt,coreKey,active?.[0],active?.[1],selectedTrip,manual]);
- const terminalCountdown=terminalWaiting?firstDeparture:null;
  const displayedIndex=terminalWaiting?0:manual??(compatible?position:remoteProgress.index);
  // Visual identity can switch at the shared boundary without changing the
  // tracked trip. The physical handoff still follows live telemetry.
@@ -367,15 +361,20 @@ export function useAppController(){
  });
  const highlightedStop=displayedIndex!==null?trip.stops[displayedIndex]:undefined;
  const highlightedTime=highlightedStop?.departure||highlightedStop?.arrival||'';
- const highlightedRemaining=terminalWaiting?terminalCountdown:
-  !compatible&&manual===null&&remoteProgress.predicted?
-   countdownSeconds(highlightedTime,now):seconds;
+ // Always calculate from the very same stop we display, including retained
+ // or corrected remote progress, GPS, terminal layover and manual selection.
+ const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now):null;
  const telemetryAge=remote.sourceAge;
- const statusColor=!chosen?'statusGray':error||age===null||age>90?'statusRed':
-  !compatible&&remoteProgress.predicted?'statusAmber':
-  telemetryAge===null?'statusGray':telemetryAge<=30?'statusGreen':telemetryAge<=90?'statusAmber':'statusRed';
+ const remoteMode=!compatible&&manual===null;
+ const remoteUncertain=remoteMode&&
+  ['predicted','estimated','retained'].includes(remoteProgress.confidence);
+ const remoteUnknown=remoteMode&&remoteProgress.confidence==='unknown';
+ const statusColor=!chosen?'statusGray':error||age===null||age>90||
+  telemetryAge!==null&&telemetryAge>90?'statusRed':
+  remoteUnknown?'statusGray':remoteUncertain?'statusAmber':
+  telemetryAge===null?'statusGray':telemetryAge<=30?'statusGreen':'statusAmber';
  const statusDescription=!chosen?'Vůz není aktuálně nalezen':error?'Chyba připojení':
-  !compatible&&remoteProgress.predicted?'Zastávka je predikovaná podle posledního hlášení':
+  remoteUncertain||remoteUnknown?remoteProgress.reason:
   telemetryAge===null?'Čas měření polohy není dostupný':
   'Stáří polohy '+telemetryAge+' sekund';
  useEffect(()=>{
@@ -389,7 +388,7 @@ export function useAppController(){
    vehicleState:remote.vehicleState,lastStopSequence:remote.previousIndex===null?null:trip.stops[remote.previousIndex]?.sequence??null,
    nextStopSequence:remote.nextIndex===null?null:trip.stops[remote.nextIndex]?.sequence??null,
    currentIndex:displayedIndex,stopName:highlightedStop?.name??null,remotePrediction:remoteProgress.predicted,
-   predictionReason:remoteProgress.reason,predictionAgeSeconds:remoteProgress.atStopAge,
+   predictionReason:remoteProgress.reason,remoteConfidence:remoteProgress.confidence,remoteConfirmedIndex:remoteProgress.confirmedIndex,predictionAgeSeconds:remoteProgress.atStopAge,
    predictionThresholdSeconds:remoteProgress.threshold,departurePhase:departureDetection.phase,
    departureLastSwitch:departureDetection.lastSwitch,terminalWaiting,terminalName,
    sourceAgeSeconds:remote.sourceAge};
@@ -401,7 +400,7 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[recorder.session?.id,recorder.session?.state,tripId,chosen,queryMode,onboard.mode,
     compatible,remote.source,remote.status,remote.vehicleState,remote.previousIndex,
-    remote.nextIndex,displayedIndex,remoteProgress.predicted,departureDetection.phase,departureDetection.lastSwitch,terminalWaiting]);
+    remote.nextIndex,displayedIndex,remoteProgress.predicted,remoteProgress.confidence,remoteProgress.confirmedIndex,departureDetection.phase,departureDetection.lastSwitch,terminalWaiting]);
  function start(value=query){
   const parsed=parseOrder(value);if(!parsed){setError('Zadej linku a pořadí, například 25/5.');return;}
   if(!token.trim()){setSettings(true);setError('Nejdřív vlož API klíč v Nastavení.');return;}

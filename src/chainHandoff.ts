@@ -59,6 +59,18 @@ export function verifyHandoffStops(oldStops:Stop[],newStops:Stop[]):{ok:boolean;
   'Shodná přechodová zastávka; navazující odjezd po čekání na konečné.':
   'Shodná přechodová zastávka a čas navazujících tripů.'};
 }
+/** The runtime transfer must not treat a speculative display index as a
+ * confirmed arrival. Independently ended/active trip states remain valid. */
+export function hasConfirmedHandoffBoundary(args:{currentTripState:string;
+ nextState:string;confirmedIndex:number|null;stopsCount:number}):boolean{
+ const {currentTripState,nextState,confirmedIndex,stopsCount}=args;
+ if(stopsCount<2)return false;
+ const successorActive=nextState==='at_stop'||nextState==='on_track';
+ const successorPrepared=successorActive||nextState.startsWith('before_track');
+ const previousCompleted=currentTripState.startsWith('after_track');
+ const atTransition=confirmedIndex!==null&&confirmedIndex===stopsCount-1;
+ return (previousCompleted&&successorPrepared)||(atTransition&&successorActive);
+}
 export function departureForHandoff(args:{
  remote:RemoteState;progress:RemoteProgress;gpsDeparture:DepartureTelemetry;
  stopsCount:number;apiAge:number|null;now:number;sourceTripState:string;
@@ -75,6 +87,6 @@ export function departureForHandoff(args:{
   return {ok:true,reason:'Golemio hlásí jízdu z předposlední do poslední zastávky.'};
  if(remote.vehicleState==='at_stop'&&remote.previousIndex===penultimate&&
    remote.nextIndex===last&&progress.predicted&&progress.index===last)
-  return {ok:true,reason:'Potvrzená predikce odjezdu z předposlední zastávky.'};
+  return {ok:false,reason:'Odjezd z předposlední zastávky je pouze predikovaný; čekám na potvrzení.'};
  return {ok:false,reason:'Vůz dosud nepotvrdil odjezd z předposlední zastávky.'};
 }

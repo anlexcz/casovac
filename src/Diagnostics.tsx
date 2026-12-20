@@ -237,7 +237,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <details><summary>Kandidáti z posledního dotazu</summary><pre>{JSON.stringify(terminalCandidates,null,2)}</pre></details>
   <div className="details">
    <div><small>STAV PREDIKCE</small><strong>{remote.status}</strong></div>
-   <div><small>VÝBĚR BEZ GPS</small><strong>{remoteProgress.predicted?'Predikovaný odjezd':'Potvrzený stav'}</strong></div>
+   <div><small>VÝBĚR BEZ GPS</small><strong>{{confirmed:'Potvrzený stav',predicted:'Predikovaný odjezd',estimated:'Odhad polohy',retained:'Poslední potvrzený stav',terminal:'Pobyt na konečné',unknown:'Nedostupný stav'}[remoteProgress.confidence]}</strong></div>
+   <div><small>POTVRZENÝ INDEX BEZ GPS</small><strong>{remoteProgress.confirmedIndex===null?'—':remoteProgress.confirmedIndex+1}</strong></div>
    <div><small>OD POSLEDNÍHO HLÁŠENÍ V ZASTÁVCE</small><strong>{remoteProgress.atStopAge===null?'—':Math.round(remoteProgress.atStopAge)+' s'}</strong></div>
    <div><small>PRÁH PREDIKCE</small><strong>{remoteProgress.threshold===null?'—':remoteProgress.threshold+' s'}</strong></div>
    <div><small>ZOBRAZENÝ INDEX BEZ GPS</small><strong>{remoteProgress.index===null?'—':remoteProgress.index+1}</strong></div>
