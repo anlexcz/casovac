@@ -6,6 +6,7 @@ import {observationTimestamp} from './remoteTracking.ts';
 import {relevantWindows} from './stopNeighbours.ts';
 import {joiningCorridor} from './neighbourRouteJoining.ts';
 import type {BoardContinuation} from './boardBlockContinuity.ts';
+import {absoluteTimestamp,gtfsSeconds,serviceSeconds} from './serviceClock.ts';
 
 type BoardDeparture={
  trip?:{id?:string;is_canceled?:boolean};
@@ -19,10 +20,7 @@ type BoardDeparture={
 export type DepartureBoard={departures?:BoardDeparture[];physicalStopIds?:string[]};
 const pragueParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Prague',
  hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-function seconds(value:string):number|null{
- const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value);
- return m?Number(m[1])*3600+Number(m[2])*60+Number(m[3]??0):null;
-}
+const seconds=gtfsSeconds;
 function localSeconds(iso:string):number|null{
  const date=new Date(iso);
  if(!Number.isFinite(date.getTime()))return null;
@@ -49,9 +47,9 @@ export function parseNeighbourBoard(args:{
  ownIndex:number;ownDelay:number|null;settings:NeighbourSettings;
  distance:number;features:Feature[];candidateStops?:ReadonlyMap<string,Stop[]>;
  continuations?:ReadonlyMap<string,BoardContinuation>;
- now?:number;
+ now?:number;serviceDate?:string;
 }):NeighbourResult{
- const {board,stop,ownTripId,ownStops,ownIndex,ownDelay,settings,distance,features,candidateStops,continuations,now=Date.now()}=args;
+ const {board,stop,ownTripId,ownStops,ownIndex,ownDelay,settings,distance,features,candidateStops,continuations,now=Date.now(),serviceDate=''}=args;
  const ownSchedule=stop.arrival||stop.departure,ownTime=seconds(ownSchedule);
  const result:NeighbourResult={rows:[],significant:false,sharedOutgoing:false,stopId:stop.id,ownSchedule,ownDelay};
  if(ownTime===null||!stop.id)return result;
@@ -80,6 +78,7 @@ export function parseNeighbourBoard(args:{
   const local=plannedISO?localSeconds(plannedISO):null;
   const planned=typeof departure.scheduledSeconds==='number'&&
    Number.isFinite(departure.scheduledSeconds)?departure.scheduledSeconds:
+   serviceDate?(absoluteTimestamp(plannedISO)===null?null:serviceSeconds(serviceDate,absoluteTimestamp(plannedISO)!)):
    local===null?null:alignDay(ownTime,local);
   if(planned===null)continue;
   const candidate=live.get(id);

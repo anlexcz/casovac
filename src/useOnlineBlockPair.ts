@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {golemioJson} from './golemioClient';
 import {findStaticBlockLinks} from './staticBlockPair.ts';
-import {safeStaticServiceDate} from './staticTripAdapter.ts';
+import {validServiceDate} from './serviceClock.ts';
 import {findVerifiedBlockPair} from './blockPair';
 import type {BlockPair,OnlineTripDetail} from './blockPair';
 import type {ChainSnapshot,ChainTrip} from './chainDiagnostics';
@@ -29,7 +29,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
    .slice(0,16);
  },[snapshot?.target,snapshot?.vehicle,snapshot?.error,
    snapshot?.related.map(t=>t.tripId+':'+t.vehicle).join('|'),tripId,line]);
- const identity=enabled&&tripId&&token&&line?
+ const identity=enabled&&tripId&&token&&line&&validServiceDate(date)?
   tripId+'|'+date+'|'+candidates.map(t=>t.tripId).join('|'):'';
  const [state,setState]=useState<State>({key:'',pair:null,previousPair:null,loading:false,reason:''});
  const saved=useRef<{tripId:string;date:string;line:string;order:string;vehicle:string;pair:BlockPair}|null>(null);
@@ -53,9 +53,9 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
   const get=(id:string)=>golemioJson<OnlineTripDetail>(detailUrl(id,date),token,10*60000,'low');
   void (async()=>{
    try{
-    // Static-first only outside the ambiguous post-midnight service window.
+    // Static-first on an explicitly resolved trip day, including after midnight.
     // Missing/incomplete/ambiguous static blocks retain the old Golemio path.
-    if(safeStaticServiceDate(date,true,new Date())){
+    if(validServiceDate(date)){
      try{
       const links=await findStaticBlockLinks(tripId,line,date);
       if(!live)return;
@@ -84,7 +84,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
       if(detail?.block_id===current.block_id){
        matches.push({trip:candidate,detail});
        // A verified two-trip block needs no further calls for unrelated orders.
-       if(findVerifiedBlockPair({tripId,line,start:null,detail:current},matches))break;
+       if(findVerifiedBlockPair({tripId,line,start:null,detail:current},matches,true))break;
       }
      }catch{/* one missing candidate must not hide other matches */}
     }
@@ -106,7 +106,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
     // If the companion is not yet present in vehiclepositions, ask the
     // online GTFS list for trips serving the common terminal on this date.
     // This is a single on-demand lookup, not a downloaded GTFS archive.
-    if(!findVerifiedBlockPair({tripId,line,start:null,detail:current},matches)){
+    if(!findVerifiedBlockPair({tripId,line,start:null,detail:current},matches,true)){
      const stops=parseStops(current);
      const terminalId=stops[stops.length-1]?.id;
      if(terminalId){
@@ -137,7 +137,7 @@ export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Inp
      }
     }
     if(!live)return;
-    const pair=findVerifiedBlockPair({tripId,line,start:null,detail:current},matches);
+    const pair=findVerifiedBlockPair({tripId,line,start:null,detail:current},matches,true);
     if(pair)saved.current={tripId,date,line,order:snapshot?.target.split('/')[1]??'',
      vehicle:snapshot?.vehicle??'',pair};
     setState({key:identity,pair:pair??retained(),previousPair:pair?.role==='second'?pair:null,loading:false,reason:pair?pair.reason:

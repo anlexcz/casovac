@@ -51,7 +51,7 @@ export async function peerDutyCandidates(peer:PlannedPeer,date:string,now:number
   if(!next||next.id!==entry.id||next.routeId!==entry.routeId||
    next.blockId!==first.blockId||next.date!==date)break;
   const nextStops=await source.getTripStops(next.id,date,next.routeId);
-  if(!nextStops?.length||!validBlockBoundary(mapped(previousStops),mapped(nextStops)))break;
+  if(!nextStops?.length||!validBlockBoundary(mapped(previousStops),mapped(nextStops),true))break;
   const line=routes[entry.routeId]?.[0]??'';
   if(!line)break;
   verified.push({tripId:entry.id,line,startSeconds:entry.startSeconds,

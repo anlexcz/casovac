@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
 import {useTripData,countdownSeconds} from './tripData';
-import {safeStaticServiceDate} from './staticTripAdapter.ts';
+import {scheduledTripStart} from './tripServiceDate.ts';
 import {useChainTracking} from './useChainTracking';
 import {useOrderLookup} from './useOrderLookup';
 import {departureForHandoff} from './chainHandoff';
@@ -150,26 +150,33 @@ export function useAppController(){
   if(last)saveLastSeenForService(trackedService,last);
  },[tripId,trackedService?.originRoute,trackedService?.sequenceId,active?.[0],active?.[1],lastSeen?.vehicle]);
 
- // A verified tracked duty still needs an exact trip match before we trust its
- // service date. No guessed date from trip_id suffix or calendar midnight.
- const staticDate=trackedService?.verified&&trackedService.currentTripId===tripId&&
-  active&&matchesCurrent(trackedService,active[0],active[1])
-  ?safeStaticServiceDate(trackedService.serviceDate,true,new Date(now)):'';
- const trip=useTripData(tripId,token.trim(),staticDate,
-  staticDate&&chosen?routeOf(chosen):'');
+ // The selection's calendar date identifies the tracking session, not
+ // necessarily the GTFS service day. Resolve the exact trip from its live start.
+ const startScope=[tripId,chosen?routeOf(chosen):'',active?.join('/')??'',selectedTrip].join('|');
+ const rememberedStart=useRef<{scope:string;timestamp:number}|null>(null);
+ const observedStart=scheduledTripStart(chosen);
+ if(tripId&&observedStart!==null)rememberedStart.current={scope:startScope,timestamp:observedStart};
+ const tripStartMs=observedStart??(rememberedStart.current?.scope===startScope?rememberedStart.current.timestamp:null);
+ const trip=useTripData(tripId,token.trim(),'',chosen?routeOf(chosen):'',tripStartMs);
  const {chainDiagnostic,plannedHandoff,nextTrip,previousTrip,previousPartner,continuity}=useChainTracking({
   active,chosen,lastSeen,features,token,tripId,trip,selectedTrip,recordChain:recorder.chain
  });
- // Planned peer selection is independent of live vehiclepositions/delays.
- // A verified current GTFS stop_id is needed to avoid comparing the wrong
- // platform or the wrong direction on a repeating loop.
+ // Retain a resolved date during a live outage only for the SAME tracked trip
+ // and session. A new trip (even in the same operating duty) resolves afresh.
+ const dateScope=trackedService?serviceKey(trackedService):null;
+ const lastPlanDate=useRef<{scope:string;tripId:string;date:string}|null>(null);
+ if(dateScope&&tripId&&trip.serviceDate)
+  lastPlanDate.current={scope:dateScope,tripId,date:trip.serviceDate};
  const planTripId=tripId||(trackedService?.verified&&active&&
   matchesCurrent(trackedService,active[0],active[1])?
   trackedService.currentTripId??'':'');
- const planDate=trackedService?.verified&&planTripId&&
-  trackedService.currentTripId===planTripId&&active&&
-  matchesCurrent(trackedService,active[0],active[1])?
-  safeStaticServiceDate(trackedService.serviceDate,true,new Date(now)):'';
+ const planDate=tripId?trip.serviceDate:
+  dateScope&&lastPlanDate.current?.scope===dateScope&&lastPlanDate.current.tripId===planTripId?
+   lastPlanDate.current.date:'';
+ // With an absolute start but conflicting or absent timetable evidence,
+ // suppress a misleading guessed countdown. No timestamp -> legacy display
+ // estimate in Prague only, never a service date for a data lookup.
+ const canEstimateDate=tripStartMs===null;
  const plannedReferenceStopId=String(path(chosen,'properties.last_position.next_stop.id')??'');
  const plannedHeadways=usePlannedHeadways({enabled:showHeadways&&!!active,
   tripId:planTripId,date:planDate,referenceStopId:plannedReferenceStopId,nowMs:now});
@@ -214,7 +221,7 @@ export function useAppController(){
  const firstStop=trip.stops[0];
  const firstStopDistance=firstStop&&vehicleCoords&&firstStop.lat!==null&&firstStop.lon!==null?
   distanceMeters(vehicleCoords[1],vehicleCoords[0],firstStop.lat,firstStop.lon):null;
- const firstDeparture=firstStop?countdownSeconds(firstStop.departure||firstStop.arrival,now):null;
+ const firstDeparture=firstStop?countdownSeconds(firstStop.departure||firstStop.arrival,now,trip.serviceDate,canEstimateDate):null;
  const lifecycle=chosen?stateOf(chosen):'unknown';
  const preparatory=!!chosen&&isBeforeTrip(chosen)&&terminalTrip(chosen,now);
  const firstStopWaiting=!!chosen&&!!firstStop&&
@@ -323,7 +330,7 @@ export function useAppController(){
   Math.abs(liveDelayRaw)<3600&&evidence.fresh?liveDelayRaw:0;
  const remainingTo=(index:number)=>{
   const stop=trip.stops[index],scheduled=stop?.arrival||stop?.departure||'';
-  const planned=scheduled?countdownSeconds(scheduled,now):null;
+  const planned=scheduled?countdownSeconds(scheduled,now,trip.serviceDate,canEstimateDate):null;
   return planned===null?null:planned+liveDelaySeconds;
  };
  // Inspecting a manually selected timetable stop must never masquerade as
@@ -363,7 +370,7 @@ export function useAppController(){
  const highlightedTime=highlightedStop?.departure||highlightedStop?.arrival||'';
  // Always calculate from the very same stop we display, including retained
  // or corrected remote progress, GPS, terminal layover and manual selection.
- const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now):null;
+ const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
  const telemetryAge=remote.sourceAge;
  const remoteMode=!compatible&&manual===null;
  const remoteUncertain=remoteMode&&
@@ -408,6 +415,7 @@ export function useAppController(){
   const selected=results.find(item=>item.line===parsed[0]&&item.order===parsed[1]&&!item.ambiguous);
   const observed=selected?lookup.items.find(item=>selectedTripId(item)===selected.target.tripId&&
    routeOf(item)===parsed[0]):null;
+  lastPlanDate.current=null;rememberedStart.current=null;
   const date=operatingDate(Date.now());
   const initial=observed?serviceFromFeature(observed,date):null;
   const nextService=initial??unverifiedService(parsed[0],parsed[1],date);
@@ -428,6 +436,7 @@ export function useAppController(){
   setActive(parsed);
  }
  function forget(){
+  lastPlanDate.current=null;rememberedStart.current=null;
   setTrackedService(null);storeTrackedService(null);
   setNeighbourIndex(null);
   setRememberToken(false);setToken('');save(TOKEN_KEY,'');save(ACTIVE_KEY,'');setActive(null);setFeatures([]);setSelectedTrip('');setLastHandoff(null);handoffFallbackRef.current=null;setSettings(false);

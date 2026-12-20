@@ -30,11 +30,11 @@ export function useChainTracking({active,chosen,lastSeen,features,token,tripId,t
   if(target)chainRecordRef.current(target[0],target[1],value);
  }).current;
  const watchTripId=useRef('');
- const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const date=trip.serviceDate;
  // Discover the GTFS pair independently of line numbers. Only after it is
  // verified do we poll the companion line for live handoff telemetry.
  const block=useOnlineBlockPair({tripId,line:active?.[0]??'',token:token.trim(),date,
-  snapshot:null,enabled:!!active&&!!chosen&&selectedTrip===''});
+  snapshot:null,enabled:!!active&&!!chosen&&!!date&&selectedTrip===''});
  const resolvedPair=block.pair;
  watchTripId.current=resolvedPair?.partner.tripId??'';
  const chainDiagnostic=useChainDiagnostics({
@@ -48,15 +48,15 @@ export function useChainTracking({active,chosen,lastSeen,features,token,tripId,t
  const pair=resolvedPair&&freshPartner?{...resolvedPair,partner:freshPartner}:resolvedPair;
  const plannedHandoff:PlannedHandoff|null=pair?.role==='first'?
   {next:pair.partner,reason:pair.reason}:null;
- const nextTrip=useTripData(plannedHandoff?.next.tripId??'',token.trim());
+ const nextTrip=useTripData(plannedHandoff?.next.tripId??'',token.trim(),date,plannedHandoff?.next.line??'');
  // A middle trip can have both a previous and a next route in the same block.
  // The primary pair prioritizes the upcoming handoff; preserve predecessor too.
  const previousPartner=block.previousPair?.partner??(pair?.role==='second'?pair.partner:null);
- const previousTrip=useTripData(previousPartner?.tripId??'',token.trim());
+ const previousTrip=useTripData(previousPartner?.tripId??'',token.trim(),date,previousPartner?.line??'');
  const continuity=pair?.role==='first'&&nextTrip.stops.length?
-  {ok:validBlockBoundary(trip.stops,nextTrip.stops),reason:pair.reason}:
+  {ok:validBlockBoundary(trip.stops,nextTrip.stops,true),reason:pair.reason}:
   pair?.role==='second'&&previousTrip.stops.length?
-   {ok:validBlockBoundary(previousTrip.stops,trip.stops),reason:pair.reason}:
+   {ok:validBlockBoundary(previousTrip.stops,trip.stops,true),reason:pair.reason}:
    {ok:false,reason:block.reason||'Navazující trip zatím nebyl nalezen.'};
  return {chainDiagnostic,plannedHandoff,nextTrip,previousTrip,previousPartner,continuity,block};
 }

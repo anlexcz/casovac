@@ -1,6 +1,9 @@
 import {useEffect,useMemo,useState} from 'react';
 import {auditedFetch} from './networkAudit.ts';
 import {loadVerifiedStaticTrip} from './staticTripAdapter.ts';
+import {resolveOnlineTripDate,inspectStaticTripDate} from './tripServiceDate.ts';
+import {validServiceDate} from './serviceClock.ts';
+export {countdownSeconds} from './serviceClock.ts';
 
 export type Stop = {id:string;name:string;sequence:number;arrival:string;departure:string;lat:number|null;lon:number|null;platformCode?:string};
 type RecordValue=Record<string,unknown>;
@@ -55,9 +58,9 @@ export function mergeVerifiedStopIds(primary:Stop[],alternate:Stop[]):Stop[]{
   return {...original,id:options[0].id,platformCode:original.platformCode||options[0].platformCode};
  });
 }
-export type TripData={tripId:string;stops:Stop[];headsign:string;route:string;raw:unknown;error:string;loading:boolean;source:string};
+export type TripData={tripId:string;stops:Stop[];headsign:string;route:string;raw:unknown;error:string;loading:boolean;source:string;serviceDate:string;dateSource:'static-start'|'online-start'|'verified-block'|'unknown'};
 type TripContent=Omit<TripData,'tripId'>;
-const EMPTY:TripContent={stops:[],headsign:'',route:'',raw:null,error:'',loading:false,source:''};
+const EMPTY:TripContent={stops:[],headsign:'',route:'',raw:null,error:'',loading:false,source:'',serviceDate:'',dateSource:'unknown'};
 // Only public timetable content is cached, never access tokens or personal locations.
 const tripCache=new Map<string,{data:TripContent;at:number}>();
 const getCached=(id:string):TripContent|null=>{
@@ -69,24 +72,37 @@ const remember=(id:string,data:TripContent)=>{
  tripCache.set(id,{data,at:Date.now()});
  if(tripCache.size>60)tripCache.delete(tripCache.keys().next().value!);
 };
-export function useTripData(tripId:string,token:string,serviceDate='',routeShortName=''):TripData{
- const key=tripId+'|'+(serviceDate||'legacy');
+export function useTripData(tripId:string,token:string,serviceDate='',routeShortName='',startTimestamp:number|null=null):TripData{
+ const key=[tripId,serviceDate,routeShortName,startTimestamp??'unknown'].join('|');
  const [state,setState]=useState<{id:string;data:TripContent}>({id:'',data:EMPTY});
+ const [retry,setRetry]=useState(0);
  useEffect(()=>{
   if(!tripId||tripId==='—'||!token){setState({id:tripId,data:EMPTY});return;}
   const cached=getCached(key);
   if(cached){setState({id:key,data:cached});return;}
   const abort=new AbortController();
-  setState({id:key,data:{...EMPTY,loading:true}});
+  setState(previous=>({id:key,data:{...(previous.id===key?previous.data:EMPTY),loading:true}}));
   (async()=>{
    try{
     // Exact, verified service date only: a calendar date inferred from a trip ID
     // or today's wall clock is not sufficient, especially after midnight.
-    if(serviceDate&&routeShortName){
+    let resolvedDate=validServiceDate(serviceDate)?serviceDate:'';
+    let dateSource:TripContent['dateSource']=resolvedDate?'verified-block':'unknown';
+    let ambiguous=false;
+    if(!resolvedDate&&routeShortName&&startTimestamp!==null){
      try{
-      const staticContent=await loadVerifiedStaticTrip(tripId,serviceDate,routeShortName);
+      const resolution=await inspectStaticTripDate(tripId,routeShortName,startTimestamp);
+      resolvedDate=resolution.date;ambiguous=resolution.reason==='ambiguous';
+     }
+     catch{/* Offline or missing shards: Golemio fallback. */}
+     if(abort.signal.aborted)return;
+     if(resolvedDate)dateSource='static-start';
+    }
+    if(resolvedDate&&routeShortName){
+     try{
+      const staticContent=await loadVerifiedStaticTrip(tripId,resolvedDate,routeShortName);
       if(abort.signal.aborted)return;
-      const content:TripContent={...staticContent,loading:false,error:''};
+      const content:TripContent={...staticContent,loading:false,error:'',serviceDate:resolvedDate,dateSource};
       remember(key,content);
       setState({id:key,data:content});
       return;
@@ -97,6 +113,7 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
      }
     }
     const url=new URL('https://api.golemio.cz/v2/public/gtfs/trips/'+encodeURIComponent(tripId));
+    if(resolvedDate)url.searchParams.set('date',resolvedDate);
     url.searchParams.append('scopes[]','info');
     url.searchParams.append('scopes[]','stop_times');
     url.searchParams.append('scopes[]','shapes');
@@ -106,6 +123,9 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
     const data:unknown=await response.json();
     if(abort.signal.aborted)return;
     const obj=data as RecordValue;
+    if(typeof obj.trip_id==='string'&&obj.trip_id!==tripId)throw new Error('Online detail patří jinému tripu.');
+    if(routeShortName&&typeof obj.route_short_name==='string'&&obj.route_short_name!==routeShortName)
+     throw new Error('Online detail patří jiné lince.');
     let stops=parseStops(data);
     let source='GTFS Lookup / trip';
     let fallbackError='';
@@ -130,11 +150,22 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
      }
     }
     if(!abort.signal.aborted){
+     // Online timetable can corroborate an otherwise unresolved date.
+     if(startTimestamp!==null&&!ambiguous){
+      const onlineDate=resolveOnlineTripDate(startTimestamp,stops[0]);
+      // A fallback route shape/timetable must corroborate the same start.
+      // Do not reuse the statically resolved date with contradictory stops.
+      if(resolvedDate&&onlineDate!==resolvedDate){
+       resolvedDate='';dateSource='unknown';
+      }else if(!resolvedDate&&onlineDate){
+       resolvedDate=onlineDate;dateSource='online-start';
+      }
+     }
      const content:TripContent={
-      stops,headsign:txt(obj.trip_headsign),route:txt(obj.route_short_name),raw:data,
+      serviceDate:resolvedDate,dateSource,stops,headsign:txt(obj.trip_headsign),route:txt(obj.route_short_name),raw:data,
       source,loading:false,error:stops.length?'':(fallbackError||'Jízdní řád neobsahuje rozpoznané zastávky')
      };
-     remember(key,content);
+     if(content.serviceDate||startTimestamp===null)remember(key,content);
      setState({id:key,data:content});
     }
    }catch(e){
@@ -144,7 +175,13 @@ export function useTripData(tripId:string,token:string,serviceDate='',routeShort
    }
   })();
   return()=>abort.abort();
- },[tripId,token,serviceDate,routeShortName,key]);
+ },[tripId,token,serviceDate,routeShortName,startTimestamp,key,retry]);
+ // A temporary missing GTFS shard must not freeze an unresolved date for six hours.
+ useEffect(()=>{
+  if(!tripId||!token||startTimestamp===null||state.id!==key||state.data.loading||state.data.serviceDate)return;
+  const timer=setTimeout(()=>setRetry(n=>n+1),120000);
+  return()=>clearTimeout(timer);
+ },[tripId,token,startTimestamp,key,state.id,state.data.loading,state.data.serviceDate,retry]);
  const result=getCached(key)??(state.id===key?state.data:EMPTY);
  return useMemo(()=>({...result,tripId}),[result,tripId]);
 }
@@ -152,21 +189,7 @@ export function formatStopTime(value:string):string{
   const match=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value);
   if(match)return match[1].padStart(2,'0')+':'+match[2];
   const date=new Date(value);
-  return value&&!Number.isNaN(date.getTime())?date.toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'}):'—';
-}
-// GTFS permits times above 24:00. Pick the most plausible service day near now.
-export function countdownSeconds(value:string,now:number):number|null{
-  const match=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value);
-  if(!match)return null;
-  const hours=Number(match[1]),minutes=Number(match[2]),seconds=Number(match[3]??0);
-  if(minutes>=60||seconds>=60)return null;
-  const d=new Date(now);d.setHours(0,0,0,0);
-  const candidate=[-1,0,1].map(day=>{
-    const date=new Date(d.getTime());date.setDate(date.getDate()+day);date.setHours(hours,minutes,seconds,0);
-    return Math.round((date.getTime()-now)/1000);
-  }).sort((a,b)=>Math.abs(a)-Math.abs(b))[0];
-  // Prevent misleading countdown when the selected schedule is far away.
-  return Math.abs(candidate)<=21600?candidate:null;
+  return value&&!Number.isNaN(date.getTime())?date.toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague',hour:'2-digit',minute:'2-digit'}):'—';
 }
 export function formatCountdown(seconds:number|null):string{
   if(seconds===null)return '--:--';

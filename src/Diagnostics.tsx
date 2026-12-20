@@ -69,7 +69,9 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <div className="details">
    <div><small>KMENOVÉ POŘADÍ</small><strong>{trackedService?.verified?trackedService.originRoute+'/'+trackedService.sequenceId:'Neověřeno'}</strong></div>
    <div><small>AKTUÁLNÍ LINKA/POŘADÍ</small><strong>{active?active.join('/'):'—'}</strong></div>
-   <div><small>PROVOZNÍ DEN VÝBĚRU</small><strong>{trackedService?.serviceDate??'—'}</strong></div>
+   <div><small>KALENDÁŘNÍ DEN VÝBĚRU</small><strong>{trackedService?.serviceDate??'—'}</strong></div>
+   <div><small>PROVOZNÍ DEN TRIPU</small><strong>{trip.serviceDate||'Neověřeno'}</strong></div>
+   <div><small>ZDROJ PROVOZNÍHO DNE</small><strong>{trip.dateSource==='static-start'?'GTFS + začátek spoje z Golemia':trip.dateSource==='online-start'?'Online JŘ + začátek spoje':trip.dateSource==='verified-block'?'Ověřený blok':'Bez důkazu – pouze odhad času, pokud chybí začátek spoje'}</strong></div>
    <div><small>KMENOVÁ IDENTITA</small><strong>{trackedService?.verified?'Ověřena z Golemia':'Čekám na živý záznam'}</strong></div>
    <div><small>POSLEDNÍ GTFS TRIP</small><strong>{trackedService?.currentTripId??'—'}</strong></div>
    <div><small>POSLEDNÍ VOZIDLO</small><strong>{trackedService?.vehicleId?'#'+trackedService.vehicleId:'—'}</strong></div>

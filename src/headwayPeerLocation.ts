@@ -11,27 +11,8 @@ const timeSeconds=(time:string):number|null=>{
  if(!match||Number(match[2])>59||Number(match[3]??0)>59)return null;
  return Number(match[1])*3600+Number(match[2])*60+Number(match[3]??0);
 };
-const dayIndex=(date:string):number|null=>{
- if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
- const [y,m,d]=date.split('-').map(Number);
- const stamp=Date.UTC(y,m-1,d),result=new Date(stamp);
- return result.getUTCFullYear()===y&&result.getUTCMonth()===m-1&&
-  result.getUTCDate()===d?Math.floor(stamp/86400000):null;
-};
-export function serviceSeconds(date:string,now:number):number|null{
- const service=dayIndex(date);
- if(service===null)return null;
- const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Prague',
-  year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',
-  second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
- const field=(type:string)=>parts.find(p=>p.type===type)?.value??'';
- const current=field('year')+'-'+field('month')+'-'+field('day');
- const day=dayIndex(current);
- if(day===null)return null;
- // Keep GTFS 24:xx within the previous service day; do not use UTC midnight.
- return (day-service)*86400+Number(field('hour'))*3600+
-  Number(field('minute'))*60+Number(field('second'));
-}
+import {serviceSeconds} from './serviceClock.ts';
+export {serviceSeconds} from './serviceClock.ts';
 export function plannedPeerLocation(stops:PidTripStop[]|null,date:string,
  now:number):PeerLocation|null{
  if(!stops?.length)return null;

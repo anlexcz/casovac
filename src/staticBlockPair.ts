@@ -78,7 +78,7 @@ export async function findStaticBlockLinks(
   const compared=stopsForBoundary(otherStops);
   const first=role==='first'?original:compared;
   const second=role==='first'?compared:original;
-  if(!validBlockBoundary(first,second))return null;
+  if(!validBlockBoundary(first,second,true))return null;
   // Ensure GTFS stop_times agree with the indexed first-departure order.
   if(!other.stopTimes.length||!current.stopTimes.length||
      !Number.isFinite(current.stopTimes[0][2])||

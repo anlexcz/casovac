@@ -9,7 +9,7 @@ export type StaticTripContent={
   lat:number|null;lon:number|null;platformCode:string}>;
  headsign:string;route:string;raw:unknown;source:string;
 };
-const validDate=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day);
+import {validServiceDate as validDate} from './serviceClock.ts';
 /** Until an authoritative GTFS service-date is supplied by the live trip,
  * do not guess yesterday/today around midnight. A verified duty confirms
  * route+order, NOT necessarily the calendar service date.
@@ -52,7 +52,7 @@ export async function loadVerifiedStaticTrip(
  if(!tripId||!validDate(serviceDate)||!routeShortName)
   throw new Error('Chybí ověřené provozní datum nebo linka.');
  const trip=await engine.getTrip(tripId,serviceDate);
- if(!trip||trip.id!==tripId)throw new Error('Trip není v lokálním GTFS.');
+ if(!trip||trip.id!==tripId||trip.date!==serviceDate)throw new Error('Trip není v lokálním GTFS.');
  // Exact same stop sequence as the canonical static trip and shape required.
  const stops=await engine.getTripStops(tripId,serviceDate,trip.routeId);
  if(!stops||stops.length!==trip.stopTimes.length)

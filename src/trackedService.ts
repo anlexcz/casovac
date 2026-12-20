@@ -1,5 +1,6 @@
 import {normalize,orderOf,path,routeOf,selectedTripId,vehicleId} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
+import {pragueDate,validServiceDate as validDate} from './serviceClock.ts';
 
 /** An operating duty is not a physical tram or an individual GTFS trip.
  * Automatic cross-route discovery is deliberately NOT part of this module.
@@ -13,10 +14,8 @@ const numeric=(v:unknown,max:number):string|null=>{
  const value=String(v??'').trim();
  return new RegExp('^[0-9]{1,'+max+'}$').test(value)?normalize(value):null;
 };
-const localDate=(timestamp:number):string=>
- new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Prague',year:'numeric',
-  month:'2-digit',day:'2-digit'}).format(new Date(timestamp));
-export const operatingDate=(timestamp:number):string=>localDate(timestamp);
+// The day of selection is a stable session namespace, not trip GTFS evidence.
+export const operatingDate=pragueDate;
 
 /** Only live Golemio trip properties may verify the origin route. */
 export function serviceFromFeature(feature:Feature,serviceDate:string):TrackedService|null{
@@ -36,10 +35,6 @@ export function unverifiedService(currentRoute:string,sequenceId:string,serviceD
  return {serviceDate,originRoute:'',sequenceId:order,currentRoute:line,
   currentTripId:null,vehicleId:null,verified:false};
 }
-const validDate=(value:unknown):value is string=>
- typeof value==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)&&
- Number.isFinite(Date.parse(value+'T00:00:00Z'))&&
- new Date(value+'T00:00:00Z').toISOString().startsWith(value);
 export const serviceKey=(s:TrackedService):string|null=>
  s.verified&&s.originRoute?s.serviceDate+'|'+s.originRoute+'/'+s.sequenceId:null;
 export const matchesCurrent=(service:TrackedService,line:string,order:string)=>

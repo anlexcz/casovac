@@ -5,6 +5,7 @@
 import {pidStatic} from './pidStatic.ts';
 import type {PidStaticEngine,PidDeparture,PidTripStop} from './pidStatic.ts';
 import {findStaticBlockLinks} from './staticBlockPair.ts';
+import {serviceSeconds,validServiceDate} from './serviceClock.ts';
 
 type Source=Pick<PidStaticEngine,'getTripResolved'|'getTripStops'|'getDepartures'|'getRoutes'>&
  Partial<Pick<PidStaticEngine,'getTrip'|'getBlockTrips'>>;
@@ -19,7 +20,7 @@ export const EMPTY_PLANNED_HEADWAYS:PlannedHeadways={
  ahead:null,behind:null,status:'unavailable',reason:'Nejsou načtená statická data.',
  considered:0,referenceStopId:''
 };
-const strictDay=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date);
+const strictDay=validServiceDate;
 const secs=(s:string):number|null=>{
  const m=/^(\d{2,}):(\d{2}):(\d{2})$/.exec(s);
  if(!m||Number(m[2])>59||Number(m[3])>59)return null;
@@ -89,15 +90,8 @@ export async function findPlannedHeadways(args:{
   // A persisted verified duty can retain its GTFS trip when the live
   // vehicle disappears. Choose the next scheduled platform by Prague
   // service-day time, without asking Golemio or extrapolating any delay.
-  const instant=new Date(nowMs);
-  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Prague',
-   year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',
-   second:'2-digit',hourCycle:'h23'}).formatToParts(instant);
-  const pick=(type:string)=>parts.find(p=>p.type===type)?.value??'';
-  const today=pick('year')+'-'+pick('month')+'-'+pick('day');
-  const seconds=Number(pick('hour'))*3600+Number(pick('minute'))*60+
-   Number(pick('second'));
-  if(today!==date||!Number.isFinite(seconds))
+  const seconds=serviceSeconds(date,nowMs);
+  if(seconds===null)
    return unavailable('Bez LIVE není provozní den bezpečně ověřen.');
   const candidates=ownStops.slice(0,-1).map((s,i)=>({s,i,
    time:secs(s.departure)})).filter(entry=>entry.time!==null&&

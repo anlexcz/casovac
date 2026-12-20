@@ -189,6 +189,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
        {loading||trip.loading?'Načítání…':chosen?trip.error||'Jízdní řád nedostupný':lastSeen?
        'Poslední vůz #'+lastSeen.vehicle+' · '+new Date(lastSeen.lastSeenAt).toLocaleTimeString('cs-CZ'):error?'Data jsou dočasně nedostupná':'Pořadí nenalezeno'}
       </div>}
+    {highlightedStop&&!trip.serviceDate&&!trip.loading&&<p className="hint" role="status">{highlightedRemaining===null?'Provozní den spoje není ověřen – odpočet nedostupný.':'Provozní den spoje není ověřen – odpočet je odhad.'}</p>}
   </section>}
   {active&&<StopNeighbourSheet open={sheetOpen}
    stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
