@@ -187,13 +187,12 @@ export default function Diagnostics({trackedService,coreTracking,active,features
     lastHandoff.from+' → '+lastHandoff.to+' · '+new Date(lastHandoff.time).toLocaleTimeString('cs-CZ'):'—'}</strong></div>
   </div>
   {lastHandoff&&<details><summary>Zdůvodnění posledního přepnutí</summary><pre>{JSON.stringify(lastHandoff,null,2)}</pre></details>}
-  <p className="hint">Pro 5/6 a 9/10 kontroluje každých 40 s
-   také druhou linku a hledá tripy se <strong>stejným pořadím nebo evidenčním číslem</strong>.
+  <p className="hint">Pokud denní GTFS potvrdí změnu linky, kontroluje každých 40 s
+   také příslušnou navazující linku a hledá tripy se <strong>stejným pořadím nebo evidenčním číslem</strong>.
    Používá includeNotTracking=true, takže lze zachytit i trip před zahájením jízdy. Pokud zapneš
    „Záznam testovací jízdy“, každý výsledek se přidá do exportovaného JSON.</p>
   {!active?<p className="hint">Nejprve vyber linku a pořadí.</p>:
-   !['5','6','9','10'].includes(active[0])?<p className="hint">Prozatím měříme dvojice linek 5 ↔ 6 a 9 ↔ 10.</p>:
-   !chainDiagnostic?<p className="hint">Čekám na identifikaci vozu v živých datech. Zkontroluj API klíč a dostupnost pořadí.</p>:
+   !chainDiagnostic?<p className="hint">Pro tento trip zatím není ověřená změna linky, nebo čekám na data.</p>:
    <>
     <div className="details">
      <div><small>SLEDOVÁNO</small><strong>{chainDiagnostic.target} · #{chainDiagnostic.vehicle}</strong></div>

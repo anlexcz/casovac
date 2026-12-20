@@ -12,6 +12,7 @@ export type OnlineTripDetail={
 export type BlockPair={
  partner:ChainTrip;role:'first'|'second';blockId:string;
  firstId:string;secondId:string;reason:string;
+ firstStartSeconds?:number;secondStartSeconds?:number;
 };
 export function validBlockBoundary(first:Stop[],second:Stop[],sameServiceDay=false):boolean{
  if(first.length<2||second.length<2)return false;
@@ -46,4 +47,51 @@ export function findVerifiedBlockPair(
  }
  // Reject more than one distinct and equally verified partner; never guess.
  return options.length===1?options[0]:null;
+}
+
+/** Online fallback sees dated trips at both current terminal stops, not a
+ * complete daily block shard. Consider nearest known chronological entries,
+ * including SAME-line entries as blockers; do not jump over a missing one.
+ * The caller must reject truncated lists, missing details or mixed days.
+ */
+export function findVerifiedOnlineBlockLinks(
+ current:{tripId:string;line:string;detail:OnlineTripDetail},
+ candidates:OnlineTripDetail[]
+):{previous:BlockPair|null;next:BlockPair|null}{
+ const empty={previous:null,next:null};
+ const block=current.detail.block_id;
+ if(!block||!current.tripId||current.detail.trip_id!==current.tripId||
+  current.detail.route?.route_short_name!==current.line)return empty;
+ const seen=new Set<string>([current.tripId]);
+ const entries=[current.detail];
+ for(const c of candidates){
+  if(c.block_id!==block||!c.trip_id||seen.has(c.trip_id))return empty;
+  seen.add(c.trip_id);entries.push(c);
+ }
+ const rows=entries.map(detail=>{
+  const stops=parseStops(detail);
+  return {detail,stops,start:gtfsSeconds(stops[0]?.arrival||stops[0]?.departure||'')};
+ });
+ if(rows.some(r=>r.start===null||r.stops.length<2||!r.detail.route?.route_short_name||
+  r.stops.some((s,i)=>!s.id||gtfsSeconds(s.arrival||s.departure)===null||
+   i>0&&s.sequence<=r.stops[i-1].sequence)))return empty;
+ rows.sort((a,b)=>a.start!-b.start!);
+ const i=rows.findIndex(r=>r.detail.trip_id===current.tripId);
+ const tied=(n:number)=>n>0&&rows[n-1].start===rows[n].start||
+  n<rows.length-1&&rows[n+1].start===rows[n].start;
+ if(i<0||tied(i))return empty;
+ const side=(n:number,previous:boolean):BlockPair|null=>{
+  const candidate=rows[n];
+  if(!candidate||tied(n))return null;
+  const line=candidate.detail.route!.route_short_name!,id=candidate.detail.trip_id!;
+  if(line===current.line||!validBlockBoundary(previous?candidate.stops:rows[i].stops,
+   previous?rows[i].stops:candidate.stops,true))return null;
+  return {role:previous?'second':'first',blockId:block,
+   firstId:previous?id:current.tripId,secondId:previous?current.tripId:id,
+   firstStartSeconds:(previous?candidate:rows[i]).start!,secondStartSeconds:(previous?rows[i]:candidate).start!,
+   partner:{tripId:id,line,order:'',vehicle:'',state:'',start:null,lastStop:null,nextStop:null,
+    rawTrip:null,source:'Online GTFS · oba konce tripu'},
+   reason:'Online GTFS: shodný block_id, čas a přechodová zastávka sousedního známého tripu; úplný denní index není dostupný.'};
+ };
+ return {previous:side(i-1,true),next:side(i+1,false)};
 }

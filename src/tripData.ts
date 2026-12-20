@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {golemioJson} from './golemioClient.ts';
+import {pidStatic} from './pidStatic.ts';
 import {loadVerifiedStaticTrip} from './staticTripAdapter.ts';
 import {resolveOnlineTripDate,inspectStaticTripDate} from './tripServiceDate.ts';
 import {validServiceDate} from './serviceClock.ts';
@@ -73,7 +74,9 @@ const remember=(id:string,data:TripContent)=>{
  if(tripCache.size>60)tripCache.delete(tripCache.keys().next().value!);
 };
 export function useTripData(tripId:string,token:string,serviceDate='',routeShortName='',startTimestamp:number|null=null):TripData{
- const key=[tripId,serviceDate,routeShortName,startTimestamp??'unknown'].join('|');
+ // Dated trip details must not outlive a revised PID service-day bundle.
+ const version=serviceDate||startTimestamp!==null?pidStatic.getDataStatus().version:'';
+ const key=[tripId,serviceDate,routeShortName,startTimestamp??'unknown',version].join('|');
  const [state,setState]=useState<{id:string;data:TripContent}>({id:'',data:EMPTY});
  const [retry,setRetry]=useState(0);
  useEffect(()=>{
