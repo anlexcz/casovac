@@ -1,4 +1,4 @@
-import {recordNetworkEvent} from './networkAudit.ts';
+import {recordNetworkEvent,getNetworkAuditScenario} from './networkAudit.ts';
 
 /** One browser-tab coordinator for all Golemio JSON GETs. Cache freshness,
  * subscriber deadline and HTTP attempt timeout are three different clocks.
@@ -218,9 +218,9 @@ export class GolemioCoordinator{
   void this.run(attempt);
  }
  private async run(attempt:Attempt){
-  const {job,controller}=attempt,started=this.now(),signal=controller.signal;
+  const {job,controller}=attempt,started=this.now(),atMs=Date.now(),scenario=getNetworkAuditScenario(),signal=controller.signal;
   const initiator=[...job.subscribers].sort((a,b)=>a.priority-b.priority)[0];
-  let status:number|null=null,timeout=false,timer:Timer|undefined,abortListener:()=>void=()=>{};
+  let status:number|null=null,outcome:'success'|'error'|'aborted'='error',timeout=false,timer:Timer|undefined,abortListener:()=>void=()=>{};
   const interrupted=new Promise<never>((_,reject)=>{
    abortListener=()=>reject(timeout?new GolemioTimeoutError():abortError());
    signal.addEventListener('abort',abortListener,{once:true});
@@ -247,6 +247,7 @@ export class GolemioCoordinator{
   };
   try{
    const value=await Promise.race([read(),interrupted]);
+   outcome='success';
    this.expire();
    if(signal.aborted||!job.subscribers.size||this.jobs.get(job.key)!==job)return;
    this.cache.set(job.key,{value,at:this.now()});
@@ -256,6 +257,7 @@ export class GolemioCoordinator{
    }
    this.finish(job,value);
   }catch(error){
+   if(signal.aborted&&!timeout)outcome='aborted';
    if(!job.subscribers.size||this.jobs.get(job.key)!==job)return;
    if(attempt.interruption==='preempt'){
     job.preemptions++;
@@ -274,7 +276,7 @@ export class GolemioCoordinator{
    if(timer!==undefined)clearTimeout(timer);
    signal.removeEventListener('abort',abortListener);
    if(status!==null&&(status<200||status>=300)&&!signal.aborted)controller.abort();
-   recordNetworkEvent({source:initiator?.source??'golemioClient',url:job.url,kind:'http',status,
+   recordNetworkEvent({source:initiator?.source??'golemioClient',url:job.url,kind:'http',status,outcome,atMs,scenario,
     durationMs:this.now()-started,ttlMs:initiator?.ttlMs});
    if(this.active===attempt)this.active=null;
    this.kick();

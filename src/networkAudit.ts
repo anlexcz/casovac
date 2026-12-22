@@ -1,97 +1,96 @@
-/** Phase 0: opt-in local request diagnostics. No tokens, URLs, locations, or response bodies. */
-export type NetworkEventKind='http'|'cache'|'coalesced'|'rejected';
-export type NetworkEvent={
- at:string;scenario:string;source:string;endpoint:string;kind:NetworkEventKind;
- status:number|null;durationMs:number|null;ttlMs:number|null;
-};
-export type NetworkAuditReport={
- version:1;exportedAt:string;scenario:string;events:NetworkEvent[];
- summary:Array<{scenario:string;endpoint:string;source:string;http:number;cache:number;coalesced:number;rejected:number;errors:number;rateLimited:number;meanDurationMs:number|null}>;
-};
-const EVENTS='casovac:network-audit-events:v1';
+/** Local Golemio telemetry: no tokens, request values, complete URLs, trip IDs or response bodies.
+ * Write path is best-effort, asynchronous and independent of diagnostic visibility. */
+import {IndexedNetworkAudit} from './networkAuditStore.ts';
+import {addDay,dailyCutoff,DETAIL_MS,groupMetrics,mergeMetrics,summarize} from './networkAuditModel.ts';
+import type {DayMetrics,HttpOutcome,NetworkEvent,NetworkEventKind} from './networkAuditModel.ts';
+export type {NetworkEventKind,NetworkEvent} from './networkAuditModel.ts';
 const SCENARIO='casovac:network-audit-scenario:v1';
-const MAX=1500;
-function storage():Storage|null{
- try{return typeof window!=='undefined'?window.sessionStorage:null;}catch{return null;}
-}
+export const auditScenarios=['default','start','tracking-15m','chain','chooser','stop-board','background','api-outage','other-mode'] as const;
+const sources=new Set(['golemioClient','ownVehicle','ownVehicle-fallback','orderLookup','coreDuty','plannedPeerPositions',
+ 'tripData','tripData-fallback','onlineBlockPair','chainDiagnostics','neighbourDetail','neighbourPlatform','neighbourPlatformWarmup',
+ 'neighbourBoard','neighbourVehicleWarmup','neighbourVehicles','neighbourDiagnostic','rawDebug']);
+const db=new IndexedNetworkAudit();
+const pending=new Set<Promise<void>>();
+const fallbackEvents:NetworkEvent[]=[];
+const fallbackDays=new Map<string,DayMetrics>();
+let degraded=false;
+function storage():Storage|null{try{return typeof window!=='undefined'?window.sessionStorage:null;}catch{return null;}}
 export function getNetworkAuditScenario():string{
- return storage()?.getItem(SCENARIO)??'default';
+ try{const value=storage()?.getItem(SCENARIO)??'default';return auditScenarios.some(s=>s===value)?value:'default';}catch{return 'default';}
 }
 export function setNetworkAuditScenario(value:string):void{
- storage()?.setItem(SCENARIO,value.slice(0,50));
+ try{storage()?.setItem(SCENARIO,auditScenarios.some(s=>s===value)?value:'default');}catch{/* optional */}
 }
-export function clearNetworkAudit():void{
- storage()?.removeItem(EVENTS);
-}
-function safeEvents():NetworkEvent[]{
- try{
-  const found=storage()?.getItem(EVENTS);
-  const parsed=found?JSON.parse(found):[];
-  return Array.isArray(parsed)?parsed.slice(-MAX) as NetworkEvent[]:[];
- }catch{return [];}
-}
-/** Remove query values and path identifiers before writing even to sessionStorage. */
+/** Only fixed endpoint families are allowed. Unknown paths/hosts are never retained. */
 export function endpointLabel(raw:string):string{
  try{
-  const url=new URL(raw,typeof window==='undefined'?'https://local.invalid':window.location.origin);
-  let path=url.pathname;
-  path=path.replace(/(\/gtfs\/(?:trips|stoptimes)\/)[^/]+/g,'$1:id');
-  path=path.replace(/(\/public\/gtfs\/trips\/)[^/]+/g,'$1:id');
+  const url=new URL(raw);
+  if(url.origin!=='https://api.golemio.cz'||url.username||url.password)return 'other-endpoint';
+  const base=url.pathname.replace(/\/$/,'');
+  const families=['/v2/vehiclepositions','/v2/gtfs/trips','/v2/gtfs/stoptimes','/v2/public/gtfs/trips','/v2/pid/departureboards'];
+  const family=families.find(path=>base===path||base.startsWith(path+'/'));
+  if(!family)return 'golemio/other-endpoint';
+  const path=family+(base===family?'':'/:id');
   const keys=[...new Set(url.searchParams.keys())].filter(k=>/^(routeShortName|includeNotTracking|limit|ids\[\]|names|stopId|date|scopes\[\])$/.test(k)).sort();
-  return (url.host==='api.golemio.cz'?'golemio':url.host==='local.invalid'?'local':url.host)+path+(keys.length?'?'+keys.join('&'):'');
+  return 'golemio'+path+(keys.length?'?'+keys.join('&'):'');
  }catch{return 'invalid-endpoint';}
 }
 export function recordNetworkEvent(entry:{
- source:string;url:string;kind:NetworkEventKind;status?:number|null;
- durationMs?:number|null;ttlMs?:number|null;
+ source:string;url:string;kind:NetworkEventKind;status?:number|null;outcome?:HttpOutcome;atMs?:number;
+ durationMs?:number|null;ttlMs?:number|null;scenario?:string;
 }):void{
- const store=storage();if(!store)return;
+ if(typeof window==='undefined'&&typeof indexedDB==='undefined')return;
  try{
-  const record:NetworkEvent={
-   at:new Date().toISOString(),scenario:getNetworkAuditScenario(),source:entry.source.slice(0,70),
-   endpoint:endpointLabel(entry.url),kind:entry.kind,
-   status:entry.status??null,
-   durationMs:entry.durationMs===undefined?null:Math.max(0,Math.round(entry.durationMs??0)),
-   ttlMs:entry.ttlMs??null
-  };
-  const events=safeEvents();events.push(record);
-  store.setItem(EVENTS,JSON.stringify(events.slice(-MAX)));
- }catch{/* Diagnostics must never break live tracking. */}
+  const atMs=entry.atMs??Date.now(),status=entry.status??null,endpoint=endpointLabel(entry.url);
+  if(!endpoint.startsWith('golemio/'))return;
+  const event:NetworkEvent={at:new Date(atMs).toISOString(),atMs,scenario:entry.scenario&&auditScenarios.some(s=>s===entry.scenario)?entry.scenario:getNetworkAuditScenario(),
+   source:sources.has(entry.source)?entry.source:'other',endpoint,kind:entry.kind,status,
+   outcome:entry.kind==='http'?(entry.outcome??(status!==null&&status>=200&&status<300?'success':'error')):null,
+   durationMs:typeof entry.durationMs==='number'&&Number.isFinite(entry.durationMs)?Math.max(0,Math.round(entry.durationMs)):null,
+   ttlMs:typeof entry.ttlMs==='number'&&Number.isFinite(entry.ttlMs)?Math.max(0,Math.round(entry.ttlMs)):null};
+  const write=db.append(event).then(ok=>{
+   if(ok)return;
+   degraded=true;fallbackEvents.push(event);addDay(fallbackDays,event);
+   const now=Date.now();while(fallbackEvents.length&&(fallbackEvents[0].atMs<now-DETAIL_MS||fallbackEvents.length>5000))fallbackEvents.shift();
+   for(const day of fallbackDays.keys())if(day<dailyCutoff(now))fallbackDays.delete(day);
+  });
+  pending.add(write);void write.finally(()=>pending.delete(write));
+ }catch{/* Diagnostics must never break tracking. */}
 }
-export function networkAuditReport():NetworkAuditReport{
- const events=safeEvents();
- const grouped=new Map<string,{scenario:string;endpoint:string;source:string;http:number;cache:number;coalesced:number;rejected:number;errors:number;rateLimited:number;totalMs:number;timed:number}>();
- for(const event of events){
-  const key=event.scenario+'|'+event.source+'|'+event.endpoint;
-  let row=grouped.get(key);
-  if(!row){row={scenario:event.scenario,source:event.source,endpoint:event.endpoint,http:0,cache:0,coalesced:0,rejected:0,errors:0,rateLimited:0,totalMs:0,timed:0};grouped.set(key,row);}
-  row[event.kind]++;
-  if(event.kind==='http'&&event.status!==null&&event.status>=400)row.errors++;
-  if(event.status===429)row.rateLimited++;
-  if(event.kind==='http'&&event.durationMs!==null){row.totalMs+=event.durationMs;row.timed++;}
- }
- return {version:1,exportedAt:new Date().toISOString(),scenario:getNetworkAuditScenario(),events,
-  summary:[...grouped.values()].map(({totalMs,timed,...rest})=>({...rest,meanDurationMs:timed?Math.round(totalMs/timed):null}))
-   .sort((a,b)=>b.http-a.http||a.endpoint.localeCompare(b.endpoint))};
+export async function networkAuditReport(now=Date.now()){
+ await Promise.all([...pending]);
+ const snapshot=await db.read(now);
+ void db.prune(now);
+ const events=[...(snapshot?.events??[]),...fallbackEvents.filter(e=>e.atMs>=now-DETAIL_MS&&e.atMs<=now+10000)]
+  .sort((a,b)=>a.atMs-b.atMs);
+ const days=new Map((snapshot?.days??[]).map(d=>[d.day,d]));
+ for(const [day,row] of fallbackDays){if(day<dailyCutoff(now))continue;const prior=days.get(day);days.set(day,prior?{day,...mergeMetrics(prior,row)}:row);}
+ return {version:2,scope:'local-browser' as const,storage:snapshot?(degraded?'partial':'persistent'):'memory-only',
+  exportedAt:new Date(now).toISOString(),scenario:getNetworkAuditScenario(),events,
+  days:[...days.values()].sort((a,b)=>b.day.localeCompare(a.day)),
+  total:summarize(events),summary:groupMetrics(events)};
 }
-/** Instrument direct fetches which bypass the Golemio coordinator. */
+export type NetworkAuditReport=Awaited<ReturnType<typeof networkAuditReport>>;
+export async function clearNetworkAudit():Promise<boolean>{
+ await Promise.all([...pending]);
+ const ok=await db.clear();
+ fallbackEvents.length=0;fallbackDays.clear();degraded=false;
+ try{storage()?.removeItem('casovac:network-audit-events:v1');}catch{/* optional */}
+ return ok;
+}
 export async function auditedFetch(input:string|URL,init:RequestInit|undefined,source:string):Promise<Response>{
  const target=String(input),started=Date.now();
  try{
   const response=await fetch(input,init);
-  recordNetworkEvent({source,url:target,kind:'http',status:response.status,durationMs:Date.now()-started});
-  return response;
- }catch(error){
-  recordNetworkEvent({source,url:target,kind:'http',durationMs:Date.now()-started});
-  throw error;
- }
+  recordNetworkEvent({source,url:target,kind:'http',status:response.status,atMs:started,durationMs:Date.now()-started});return response;
+ }catch(error){recordNetworkEvent({source,url:target,kind:'http',atMs:started,durationMs:Date.now()-started,
+  outcome:init?.signal?.aborted?'aborted':'error'});throw error;}
 }
-export function downloadNetworkAudit():void{
+export async function downloadNetworkAudit():Promise<void>{
  if(typeof document==='undefined')return;
- const report=networkAuditReport();
+ const report=await networkAuditReport();
  const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
- const url=URL.createObjectURL(blob);
- const a=document.createElement('a');
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='casovac-api-audit-'+new Date().toISOString().slice(0,10)+'.json';
  a.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
 }

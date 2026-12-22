@@ -1,6 +1,6 @@
 # Časovač – navazující UX redesign (schválený směr v1.1)
 
-Pracovní implementační mapa, ne tvrzení o hotových funkcích. Zachovat sledování, GTFS-first identitu a pevný jízdní řád, znaménka odpočtu a ověřené rozestupy. Po CAS-05/06 instrumentovat API, poté realizovat UI. Pracovat ve vrstvách nad CAS-04/05, bez nasazení do produkce před akceptací.
+Pracovní implementační mapa, ne tvrzení o hotových funkcích. Zachovat sledování, GTFS-first identitu a pevný jízdní řád, znaménka odpočtu a ověřené rozestupy. CAS-05 a pracovní balík CAS-06 + monitoring / debug menu jsou implementovány ve větvích; dále inline okolní spoje. Detaily a akceptace v cas-06-monitoring.md. Pracovat ve vrstvách nad CAS-04/05, bez nasazení do produkce před akceptací.
 
 ## Anlex design
 Zdroj vizuálních tokenů: TramStats assets/app.css. Barlow pro UI/data, Bebas Neue pro značku a výrazné číslo linky; tabulární číslice. #FF3636 primární, #28C7C7 sekundární; #222428 pozadí, #1A1C20 surface, #393C43 linky, #A5ABB5 ztišený text. Funkční role #47BE7E, #F2C94C, #DF7676, #FF5C5C. Jednotná typografie, 4px spacing scale, kompaktní ploché řádky, 44px dotykové cíle. Přizpůsobit radius/kontrast pracovnímu účelu Časovače; nelpět na detailech před funkční verzí. Nepřidávat externí požadavky na fonty během jízdy, pokud lze využít licencovanou self-host variantu.

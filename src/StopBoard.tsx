@@ -7,7 +7,7 @@ import type {PlatformMarker} from './autoPlatformLifecycle.ts';
 type Props={
  stops:Stop[];index:number|null;tripId:string;remaining:number|null;terminalWaiting:boolean;
  connectionMarkers?:Record<number,PlatformMarker>;
- expanded:boolean;onExpand:()=>void;onOpenStop:(index:number)=>void;onChoose:(index:number)=>void;animate:boolean;
+ expanded:boolean;onExpand:()=>void;onOpenStop:(index:number)=>void;animate:boolean;neutralClock?:boolean;
  continuation:{line:string;order:string;stops:Stop[]}|null;
  predecessor:{line:string;order:string;stops:Stop[]}|null;
  activeLine:string;visualBoundary:boolean;
@@ -21,18 +21,7 @@ type Snapshot={
  trip:string;index:number;rects:Map<number,DOMRect>;
  previousName:string;previousTime:string;previousOffset:string;
 };
-export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,onChoose,animate,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={}}:Props){
- const heldStop=useRef(false);
- const heldTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
- const cancelHold=()=>{if(heldTimer.current!==null)clearTimeout(heldTimer.current);heldTimer.current=null;};
- const beginHold=(i:number)=>{
-  cancelHold();heldStop.current=false;
-  heldTimer.current=setTimeout(()=>{heldStop.current=true;onChoose(i);},600);
- };
- const openUnlessHeld=(i:number)=>{
-  if(heldStop.current){heldStop.current=false;return;}
-  onOpenStop(i);
- };
+export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={}}:Props){
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
@@ -43,7 +32,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  const current=valid?allStops[currentIndex]?.stop:null;
  const end=expanded?allStops.length:Math.min(allStops.length,currentIndex+7);
  const shown=valid?allStops.slice(currentIndex+1,end):[];
- const clock=terminalWaiting?'clockTerminal':remaining===null?'clockUnknown':remaining>0?'clockEarly':'clockReady';
+ const clock=neutralClock?'clockUnknown':terminalWaiting?'clockTerminal':remaining===null?'clockUnknown':remaining>0?'clockEarly':'clockReady';
  const marker=(kind:PlatformMarker|undefined)=>kind==='join'?
   <span className="stopLinkMark stopLinkMark-join" aria-label="Připojuje se jiná tramvajová linka"
    title="Zastávka, kde se připojuje další tramvajová linka">●</span>:null;
@@ -135,11 +124,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
        <time className="upcomingTime">{formatStopTime(stop.departure||stop.arrival)}</time>
       </div>
      ):(
-      <button type="button" className="upcomingButton" onClick={()=>openUnlessHeld(localIndex)}
-       onPointerDown={()=>beginHold(localIndex)} onPointerUp={cancelHold}
-       onPointerCancel={cancelHold} onPointerLeave={cancelHold}
-       onContextMenu={e=>{e.preventDefault();cancelHold();onChoose(localIndex);}}
-       title={'Okolní spoje: '+stop.name+' (podržet pro ruční výběr zastávky)'}>
+      <button type="button" className="upcomingButton" onClick={()=>onOpenStop(localIndex)} title={'Okolní spoje: '+stop.name}>
        <span className="upcomingName">{stop.name}{marker(connectionMarkers[localIndex])}</span>
        <time className="upcomingTime">{formatStopTime(stop.departure||stop.arrival)}</time>
       </button>

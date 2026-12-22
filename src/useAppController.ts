@@ -1,3 +1,4 @@
+import {trackingPresentation} from './trackingPresentation.ts';
 import {freshFeature} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
@@ -50,6 +51,8 @@ export function useAppController(){
  const [active,setActive]=useState<[string,string]|null>(()=>stored(TOKEN_KEY)?recentTracking():null);
  const [trackedService,setTrackedService]=useState<TrackedService|null>(()=>stored(TOKEN_KEY)?restoreTrackedService():null);
  const [diagnostics,setDiagnostics]=useState(false);
+ const [debugEnabled,setDebugEnabled]=useState(()=>stored('casovac:debug-enabled:v1')==='true');
+ useEffect(()=>{save('casovac:debug-enabled:v1',String(debugEnabled));if(!debugEnabled)setDiagnostics(false);},[debugEnabled]);
  const [showHeadways,setShowHeadways]=useState(()=>stored('casovac:show-headways:v1')!=='false');
  const [neighbourSettings,setNeighbourSettings]=useState<NeighbourSettings>(()=>{
   try{
@@ -210,7 +213,7 @@ export function useAppController(){
   const timestamp=remote.sourceTimestamp,metres=remote.vehicleProgress;
   if(!tripId||timestamp===null||metres===null||!vehicleCoords)return;
   const current=historyRef.current.current;
-  if(current&&current.tripId===tripId&&current.time===timestamp)return;
+  if(!freshFeature(chosen,Date.now())||current&&current.tripId===tripId&&current.time>=timestamp)return;
   historyRef.current={
    previous:current?.tripId===tripId?current:null,
    current:{tripId,time:timestamp,metres,lon:vehicleCoords[0],lat:vehicleCoords[1]}
@@ -343,8 +346,8 @@ export function useAppController(){
  };
  // Inspecting a manually selected timetable stop must never masquerade as
  // real tram progress and trigger an unrelated automatic panel.
- const autoTravelIndex=manual===null?displayedIndex:null;
- const autoTarget=autoPlan.ready?pickAutoPlatform({
+ const autoTravelIndex=manual===null&&!selectedTrip?displayedIndex:null;
+ const autoTarget=autoPlan.ready&&freshFeature(chosen,now)&&!error?pickAutoPlatform({
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
   stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode==='all'?'all':'important',
   remainingToCurrent:autoTravelIndex===null?null:remainingTo(autoTravelIndex),
@@ -379,19 +382,10 @@ export function useAppController(){
  // Always calculate from the very same stop we display, including retained
  // or corrected remote progress, GPS, terminal layover and manual selection.
  const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
- const telemetryAge=remote.sourceAge;
- const remoteMode=!compatible&&manual===null;
- const remoteUncertain=remoteMode&&
-  ['predicted','estimated','retained'].includes(remoteProgress.confidence);
- const remoteUnknown=remoteMode&&remoteProgress.confidence==='unknown';
- const statusColor=!chosen?'statusGray':error||age===null||age>90||
-  telemetryAge!==null&&telemetryAge>90?'statusRed':
-  remoteUnknown?'statusGray':remoteUncertain?'statusAmber':
-  telemetryAge===null?'statusGray':telemetryAge<=30?'statusGreen':'statusAmber';
- const statusDescription=!chosen?'Vůz není aktuálně nalezen':error?'Chyba připojení':
-  remoteUncertain||remoteUnknown?remoteProgress.reason:
-  telemetryAge===null?'Čas měření polohy není dostupný':
-  'Stáří polohy '+telemetryAge+' sekund';
+ const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
+  hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
+  confidence:remoteProgress.confidence,dateVerified:!!trip.serviceDate});
+ const statusColor=dataState.color,statusDescription=dataState.detail;
  useEffect(()=>{
   const recordActive=recorder.session?.state==='recording'&&active&&(
    recorder.session.target.line===active[0]&&recorder.session.target.order===active[1]||
@@ -453,5 +447,5 @@ export function useAppController(){
  return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerSideFeatures:peerPositions.sideFeatures,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
  peerReasons:peerPositions.reasons,peerLastKnown:peerPositions.lastKnown,
  peerDutyIds:peerPositions.dutyIds,ownHeadwayDutyId:trackedService?.verified&&serviceKey(trackedService)?
-  serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
+  serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
 }

@@ -1,0 +1,86 @@
+import {useEffect,useMemo,useState} from 'react';
+import {clearNetworkAudit,downloadNetworkAudit,networkAuditReport,getNetworkAuditScenario,setNetworkAuditScenario,auditScenarios} from './networkAudit.ts';
+import {emptyMetrics,summarize} from './networkAuditModel.ts';
+import type {NetworkAuditReport} from './networkAudit.ts';
+import {pragueDate} from './serviceClock.ts';
+
+const fmt=(n:number|null)=>n===null?'—':n.toLocaleString('cs-CZ');
+const time=(s:string)=>new Date(s).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const scenarioLabels=['Běžné použití','Spuštění sledování','15 minut sledování','Řetězená linka','Výběr spoje','Okolní odjezdy','Pozadí / návrat','Výpadek API','Jiný režim'];
+
+export default function ApiDashboard(){
+ const [report,setReport]=useState<NetworkAuditReport|null>(null);
+ const [source,setSource]=useState('all'),[kind,setKind]=useState('all'),[status,setStatus]=useState('all');
+ const [limit,setLimit]=useState(50),[message,setMessage]=useState('');
+ const [scenario,setScenario]=useState(getNetworkAuditScenario);
+ const refresh=async()=>setReport(await networkAuditReport());
+ useEffect(()=>{
+  let alive=true,busy=false;
+  async function load(){if(busy)return;busy=true;try{const next=await networkAuditReport();if(alive)setReport(next);}finally{busy=false;}}
+  void load();const timer=setInterval(()=>void load(),10000);
+  return()=>{alive=false;clearInterval(timer);};
+ },[]);
+ const today=report?.days.find(day=>day.day===pragueDate(Date.now()))??emptyMetrics();
+ const recent=report?.total??summarize([]);
+ const filtered=useMemo(()=>(report?.events??[]).filter(event=>
+  (source==='all'||event.source===source)&&(kind==='all'||event.kind===kind)&&
+  (status==='all'||status==='error'&&event.outcome==='error'||status==='aborted'&&event.outcome==='aborted'||
+   status==='success'&&event.outcome==='success'||status==='429'&&event.status===429)).slice().reverse(),[report,source,kind,status]);
+ const sourceOptions=useMemo(()=>[...new Set(report?.events.map(event=>event.source)??[])].sort(),[report]);
+ const lastWeek=(report?.days??[]).slice(0,7).reverse();
+ const maxDay=Math.max(1,...lastWeek.map(x=>x.http));
+ return <section className="panel apiDashboard" aria-label="Golemio – síťový monitoring">
+  <div className="row"><h2>Golemio</h2><button className="quiet" type="button" onClick={()=>void refresh()}>Obnovit přehled</button></div>
+  <p className="hint">Pouze tento prohlížeč · den dle Europe/Prague · globální kvóta klíče není dostupná.</p>
+  {!report?<p role="status">Načítám místní historii…</p>:report.storage!=='persistent'?
+   <p role="status" className="warn">Úložiště není plně dostupné. Část historie může chybět; neuložené údaje jsou pouze v paměti.</p>:null}
+  <h3>Dnes</h3>
+  <div className="apiKpis">
+   <div><small>HTTP pokusy</small><strong>{fmt(today.http)}</strong></div>
+   <div><small>Úspěšné</small><strong className="apiPositive">{fmt(today.successes)}</strong></div>
+   <div><small>Chyby / 429</small><strong>{fmt(today.errors)} / {fmt(today.rateLimited)}</strong></div>
+   <div><small>Cache / sloučeno</small><strong>{fmt(today.cache)} / {fmt(today.coalesced)}</strong></div>
+   <div><small>Zrušené HTTP</small><strong>{fmt(today.aborted)}</strong></div>
+   <div><small>Odmítnuto před HTTP</small><strong>{fmt(today.rejected)}</strong></div>
+  </div>
+  <p className="hint">Každý skutečně zahájený pokus se eviduje jednou po dokončení. Cache, sloučené a odmítnuté požadavky nejsou další HTTP pokusy. Přerušení a timeout mohou již spotřebovat kvótu.</p>
+  <h3>Odezva · posledních 24 h</h3>
+  <div className="apiKpis">
+   <div><small>Průměr (ms)</small><strong>{fmt(recent.meanDurationMs)}</strong></div>
+   <div><small>Min / max (ms)</small><strong>{fmt(recent.minDurationMs)} / {fmt(recent.maxDurationMs)}</strong></div>
+   <div><small>P50 / P95 / P99 (ms)</small><strong>{fmt(recent.p50)} / {fmt(recent.p95)} / {fmt(recent.p99)}</strong></div>
+   <div><small>Záznamy HTTP</small><strong>{fmt(recent.http)}</strong></div>
+  </div>
+  {lastWeek.length>0&&<div className="apiChart" aria-label="Denní HTTP pokusy, posledních sedm zaznamenaných dní">
+   {lastWeek.map(day=><div key={day.day} className="apiBarRow"><span>{day.day.slice(5)}</span><div className="apiBarTrack"><span style={{width:100*day.http/maxDay+'%'}}/></div><b>{fmt(day.http)}</b></div>)}
+  </div>}
+  <details><summary>Denní souhrny · 90 dní</summary>
+   <div className="apiTableWrap"><table><thead><tr><th>Den</th><th>HTTP</th><th>OK</th><th>Chyby</th><th>429</th><th>Cache</th><th>Slouč.</th><th>Ø ms</th></tr></thead><tbody>
+    {report?.days.map(day=><tr key={day.day}><td>{day.day}</td><td>{fmt(day.http)}</td><td>{fmt(day.successes)}</td><td>{fmt(day.errors)}</td><td>{fmt(day.rateLimited)}</td><td>{fmt(day.cache)}</td><td>{fmt(day.coalesced)}</td><td>{fmt(day.timed?Math.round(day.totalMs/day.timed):null)}</td></tr>)}
+   </tbody></table></div>
+   {!report?.days.length&&<p className="hint">Zatím žádné záznamy.</p>}
+  </details>
+  <details><summary>Agregace podle účelu a endpointu · 24 h</summary>
+   <div className="apiTableWrap"><table><thead><tr><th>Účel / endpoint</th><th>HTTP</th><th>Chyby</th><th>Cache</th><th>Slouč.</th><th>P95 ms</th></tr></thead><tbody>
+    {report?.summary.map(row=><tr key={row.scenario+'|'+row.source+'|'+row.endpoint}><td>{row.source}<small>{row.endpoint} · {row.scenario}</small></td><td>{fmt(row.http)}</td><td>{fmt(row.errors)}</td><td>{fmt(row.cache)}</td><td>{fmt(row.coalesced)}</td><td>{fmt(row.p95)}</td></tr>)}
+   </tbody></table></div>
+  </details>
+  <details><summary>Historie jednotlivých událostí · 24 h</summary>
+   <div className="apiFilters">
+    <label>Účel<select value={source} onChange={e=>{setSource(e.target.value);setLimit(50);}}><option value="all">Všechny</option>{sourceOptions.map(value=><option key={value}>{value}</option>)}</select></label>
+    <label>Typ<select value={kind} onChange={e=>{setKind(e.target.value);setLimit(50);}}><option value="all">Všechny</option><option value="http">HTTP</option><option value="cache">Cache</option><option value="coalesced">Sloučené</option><option value="rejected">Odmítnuté</option></select></label>
+    <label>Výsledek<select value={status} onChange={e=>{setStatus(e.target.value);setLimit(50);}}><option value="all">Všechny</option><option value="success">Úspěšné HTTP</option><option value="error">Chyby HTTP</option><option value="aborted">Zrušené HTTP</option><option value="429">429</option></select></label>
+   </div>
+   <p className="hint">{fmt(filtered.length)} událostí</p>
+   <div className="apiTableWrap"><table><thead><tr><th>Čas</th><th>Účel / endpoint</th><th>Typ / výsledek</th><th>HTTP</th><th>ms</th></tr></thead><tbody>
+    {filtered.slice(0,limit).map((event,i)=><tr key={event.at+'|'+i}><td>{time(event.at)}</td><td>{event.source}<small>{event.endpoint}</small></td><td>{event.kind}<small>{event.outcome??''}</small></td><td>{event.status??'—'}</td><td>{fmt(event.durationMs)}</td></tr>)}
+   </tbody></table></div>
+   {filtered.length>limit&&<button className="quiet full" onClick={()=>setLimit(n=>n+50)}>Dalších 50</button>}
+  </details>
+  <label>Označení testovacího scénáře<select value={scenario} onChange={e=>{setScenario(e.target.value);setNetworkAuditScenario(e.target.value);}}>{auditScenarios.map((value,i)=><option key={value} value={value}>{scenarioLabels[i]}</option>)}</select></label>
+  <div className="apiActions"><button className="quiet" onClick={()=>void downloadNetworkAudit()}>Export celé historie JSON</button>
+   <button className="quiet" onClick={async()=>{if(!window.confirm('Vymazat lokální historii API a denní souhrny?'))return;
+    const ok=await clearNetworkAudit();setMessage(ok?'Historie vymazána.':'Paměť vymazána, trvalé úložiště se nepodařilo ověřit.');await refresh();}}>Vymazat historii</button>
+  </div>{message&&<p role="status" className="hint">{message}</p>}
+ </section>;
+}
