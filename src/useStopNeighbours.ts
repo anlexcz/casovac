@@ -1,3 +1,4 @@
+import {freshFeature} from './telemetry.ts';
 import {useEffect,useMemo,useState} from 'react';
 import type {Feature} from './featureUtils.ts';
 import {path,selectedTripId,routeOf} from './featureUtils.ts';
@@ -479,10 +480,8 @@ export function useStopNeighbours(args:{
   }
  },[enabled,readyBoard,detail,knownFeatures,live,key]);
  const ownDelayRaw=path(ownFeature,'properties.last_position.delay.actual');
- const ownObserved=path(ownFeature,'properties.last_position.origin_timestamp');
- const ownStamp=typeof ownObserved==='string'?Date.parse(ownObserved):NaN;
  const ownDelay=typeof ownDelayRaw==='number'&&Number.isFinite(ownDelayRaw)&&
-  Number.isFinite(ownStamp)&&now-ownStamp<=90000&&now-ownStamp>=-10000?
+  freshFeature(ownFeature,now)?
   ownDelayRaw:null;
  const complete=!!readyBoard&&live.key===key&&live.complete&&
   detail.key===key&&detail.complete&&transition.key===transitionKey&&transition.ready;

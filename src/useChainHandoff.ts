@@ -1,3 +1,4 @@
+import {freshFeature,freshObservation} from './telemetry.ts';
 import {useEffect} from 'react';
 import type {Dispatch,MutableRefObject,SetStateAction} from 'react';
 import {readLastSeen,saveLastSeen} from './lastSeen';
@@ -47,7 +48,8 @@ export function useChainHandoff({
  const transferConfirmed=hasConfirmedHandoffBoundary({currentTripState,nextState,
   confirmedIndex,stopsCount:trip.stops.length});
  const handoffReady=enabled&&!!active&&!!chosen&&!!plannedHandoff&&
-  continuity.ok&&transferConfirmed&&
+  continuity.ok&&transferConfirmed&&freshFeature(chosen,Date.now())&&
+  freshObservation(plannedHandoff.next.observedAt??null,Date.now())&&
   nextTrip.tripId===plannedHandoff.next.tripId&&!nextTrip.loading&&
   trip.tripId===tripId&&trip.stops.length>1&&manual===null;
  useEffect(()=>{
@@ -65,7 +67,7 @@ export function useChainHandoff({
   const previous=readLastSeen(active[0],active[1]);
   const remembered:LastSeen={
    line:next.line,order:next.order,vehicle:next.vehicle||currentVehicle,tripId:next.tripId,
-   lastSeenAt:Date.now(),lastPositionAt:previous?.lastPositionAt??null,
+   lastSeenAt:Date.now(),lastPositionAt:next.observedAt??null,
    lon:previous?.lon??null,lat:previous?.lat??null,
    lastStop:'',nextStop:'',state:next.state,route:next.line
   };

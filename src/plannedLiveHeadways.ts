@@ -2,7 +2,7 @@
  * The planned side/identity is authoritative. A live snapshot must never
  * replace the chosen peer merely because another vehicle is closer.
  */
-import {observationTimestamp} from './remoteTracking.ts';
+import {freshFeature} from './telemetry.ts';
 import {orderOf,path,routeOf,selectedTripId,stateOfFeature,vehicleId} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
 import type {PlannedHeadways,PlannedPeer} from './plannedHeadways.ts';
@@ -13,8 +13,7 @@ export type PlannedLiveHeadways={ahead:PlannedLivePeer|null;behind:PlannedLivePe
 const EMPTY:PlannedLiveHeadways={ahead:null,behind:null};
 
 function fresh(feature:Feature,now:number):boolean{
- const observed=observationTimestamp(feature);
- return observed!==null&&observed<=now+10000&&now-observed<=90000&&
+ return freshFeature(feature,now)&&
   ['on_track','at_stop'].includes(stateOfFeature(feature));
 }
 function delay(feature:Feature):number|null{

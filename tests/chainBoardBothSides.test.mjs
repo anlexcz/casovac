@@ -163,9 +163,11 @@ test('online multiple same-start candidates are refused on that side',()=>{
 });
 test('LIVE successor needs exact dated absolute start, line and unambiguous snapshot',()=>{
  const now=serviceInstant(day,86900);
- const candidate={...partner('c','5'),order:'7',state:'before_track',start:new Date(serviceInstant(day,87060)).toISOString()};
+ const candidate={...partner('c','5'),order:'7',state:'before_track',observedAt:now-1000,start:new Date(serviceInstant(day,87060)).toISOString()};
  const snapshot={target:'6/7',relatedLine:'5',error:'',time:now,related:[candidate]};
  assert.equal(selectDatedChainPartner(snapshot,nextPair,next,['6','7'],day,now),candidate);
+ assert.equal(selectDatedChainPartner({...snapshot,related:[{...candidate,observedAt:now-91000}]},nextPair,next,['6','7'],day,now),null);
+ assert.equal(selectDatedChainPartner({...snapshot,related:[{...candidate,observedAt:undefined}]},nextPair,next,['6','7'],day,now),null);
  assert.equal(selectDatedChainPartner({...snapshot,related:[{...candidate,start:new Date(serviceInstant('2026-12-21',87060)).toISOString()}]},nextPair,next,['6','7'],day,now),null);
  assert.equal(selectDatedChainPartner({...snapshot,time:now-91000},nextPair,next,['6','7'],day,now),null);
  assert.equal(selectDatedChainPartner({...snapshot,related:[candidate,{...candidate,vehicle:'1234'}]},nextPair,next,['6','7'],day,now),null);

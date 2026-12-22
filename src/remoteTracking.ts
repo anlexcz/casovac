@@ -1,3 +1,5 @@
+import {observationTimestamp,observationQuality} from './telemetry.ts';
+export {observationTimestamp} from './telemetry.ts';
 import {path} from './featureUtils.ts';
 import {decodeRoute,buildStopProgress} from './departure.ts';
 import {normalizedStopId,distanceMeters} from './position.ts';
@@ -6,17 +8,6 @@ import type {Stop} from './tripData';
 type Feature={properties?:Record<string,unknown>;geometry?:{coordinates?:unknown}};
 const get=path;
 const validNumber=(value:unknown):number|null=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):null;
-export function observationTimestamp(feature:Feature|null):number|null{
- const paths=['properties.last_position.origin_timestamp','properties.last_position.timestamp','properties.last_position.last_updated','properties.last_position.recorded_at','properties.last_position.updated_at','properties.origin_timestamp','properties.timestamp'];
- for(const path of paths){
-  const raw=get(feature,path);
-  if(raw===null||raw===undefined||raw==='')continue;
-  const numeric=typeof raw==='number'?raw:typeof raw==='string'&&/^\d{10,13}$/.test(raw)?Number(raw):NaN;
-  const ms=Number.isFinite(numeric)?numeric<1e11?numeric*1000:numeric:Date.parse(String(raw));
-  if(Number.isFinite(ms)&&ms>Date.UTC(2020,0,1)&&ms<Date.now()+120000)return ms;
- }
- return null;
-}
 export type RemoteState={
  mode:'remote';status:'confirmed'|'estimated'|'stale'|'unknown'|'off-route';
  index:number|null;lastConfirmedIndex:number|null;sourceAge:number|null;apiAge:number|null;
@@ -50,7 +41,8 @@ export function remoteEstimate(args:{
 }):RemoteState{
  const {feature,stops,raw,tripId,fetchedAt,now,history}=args;
  const sourceTimestamp=observationTimestamp(feature);
- const sourceAge=sourceTimestamp===null?null:Math.max(0,Math.floor((now-sourceTimestamp)/1000));
+ const quality=observationQuality(sourceTimestamp,now);
+ const sourceAge=sourceTimestamp===null||sourceTimestamp>now+10000?null:Math.max(0,Math.floor((now-sourceTimestamp)/1000));
  const apiAge=fetchedAt===null?null:Math.max(0,Math.floor((now-fetchedAt)/1000));
  const lp=get(feature,'properties.last_position');
  const stateRaw=get(lp,'state_position');
@@ -78,12 +70,12 @@ export function remoteEstimate(args:{
  const sequenceCandidate=isAtStop?(previousIndex??nextIndex):(nextIndex??previousIndex);
  const idCandidate=matches.length===1?matches[0].i:null;
  const reference=sequenceCandidate??idCandidate;
- const reliable=apiAge!==null&&apiAge<=50&&sourceAge!==null&&sourceAge<=90;
+ const reliable=apiAge!==null&&apiAge<=50&&quality==='fresh';
  if(projected&&crossTrack!==null&&crossTrack>150){
   return {...baseResult,index:reference,status:'off-route',source:reference===null?'none':'sequence',
    lastConfirmedIndex:reference,reason:'Vozidlo je mimo tvar plánované trasy. Zobrazuji pouze hlášenou zastávku.'};
  }
- if(apiAge===null||apiAge>90||sourceAge!==null&&sourceAge>120){
+ if(apiAge===null||apiAge>90||quality==='expired'||quality==='last-known'&&sourceAge!==null&&sourceAge>120){
   return {...baseResult,index:reference,lastConfirmedIndex:reference,status:'stale',
    source:reference===null?'none':'sequence',reason:'Data vozidla jsou zastaralá; poslední hlášená zastávka zůstává bez predikce.'};
  }

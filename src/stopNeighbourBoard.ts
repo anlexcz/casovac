@@ -2,7 +2,7 @@ import type {Stop} from './tripData.ts';
 import type {NeighbourResult,NeighbourSettings} from './stopNeighbours.ts';
 import type {Feature} from './featureUtils.ts';
 import {selectedTripId,vehicleId,orderOf,path,routeOf,stateOfFeature} from './featureUtils.ts';
-import {observationTimestamp} from './remoteTracking.ts';
+import {observationTimestamp,freshFeature} from './telemetry.ts';
 import {relevantWindows} from './stopNeighbours.ts';
 import {joiningCorridor} from './neighbourRouteJoining.ts';
 import type {BoardContinuation} from './boardBlockContinuity.ts';
@@ -74,7 +74,7 @@ export function boardLiveFeature(row:BoardDeparture,stops:Stop[]|undefined,featu
  if((row.serviceDate||requireDated)&&!expected)return null;
  const matches=features.filter(f=>selectedTripId(f)===row.trip?.id&&routeOf(f)===row.route?.short_name&&
   matchesScheduledStart(f,row.serviceDate||requireDated?expected?.starts:undefined)&&['at_stop','on_track'].includes(stateOfFeature(f))&&
-  observationTimestamp(f)!==null&&observationTimestamp(f)!<=now+10000&&now-observationTimestamp(f)!<=90000);
+  freshFeature(f,now));
  if(!matches.length)return null;
  const latest=Math.max(...matches.map(f=>observationTimestamp(f)!));
  const current=matches.filter(f=>observationTimestamp(f)===latest);

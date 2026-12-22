@@ -1,5 +1,5 @@
 /** Exact trip lookup: identity and freshness checks independent of React/API. */
-import {observationTimestamp} from './remoteTracking.ts';
+import {freshFeature} from './telemetry.ts';
 import {routeOf,selectedTripId,stateOfFeature} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
 import type {PlannedPeer} from './plannedHeadways.ts';
@@ -19,7 +19,6 @@ export function exactTripPosition(payload:unknown,peer:PlannedPeer):Feature|null
  return selectedTripId(feature)===peer.tripId&&routeOf(feature)===peer.line&&matchesScheduledStart(feature,peer.startInstants)?feature:null;
 }
 export function freshTripPosition(feature:Feature,now:number):boolean{
- const timestamp=observationTimestamp(feature);
- return timestamp!==null&&timestamp<=now+10000&&now-timestamp<=90000&&
+ return freshFeature(feature,now)&&
   (stateOfFeature(feature)==='on_track'||stateOfFeature(feature)==='at_stop');
 }

@@ -1,3 +1,4 @@
+import {freshFeature} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
 import {useTripData,countdownSeconds} from './tripData';
@@ -124,7 +125,7 @@ export function useAppController(){
  // Step C: keep the stable duty next to (not instead of) the legacy live
  // line/order tracker. Never overwrite a verified origin with a different one.
  useEffect(()=>{
-  if(!active||!chosen||selectedTrip)return;
+  if(!active||!chosen||selectedTrip||!freshFeature(chosen,Date.now()))return;
   setTrackedService(previous=>{
    const sameCurrent=!!previous&&matchesCurrent(previous,active[0],active[1]);
    const confirmedHandoff=lastHandoff?.to===active.join('/')&&
@@ -268,7 +269,8 @@ export function useAppController(){
    !coreCandidate||!token.trim())return;
   if(coreCandidate.route===active[0]&&coreCandidate.order===active[1])return;
   if(coreCandidate.order!==trackedService.sequenceId)return;
-  if(Date.now()-coreCandidate.observedAt>90000||coreCandidate.observedAt>Date.now()+10000)return;
+  if(!freshFeature(coreCandidate.feature,Date.now()))return;
+  if(lastSeen?.lastPositionAt!=null&&coreCandidate.observedAt<=lastSeen.lastPositionAt)return;
   if(selectedTrip||manual!==null)return; // don't interrupt a manual trip/stop
   const nextService=observeService(trackedService,coreCandidate.feature,
    trackedService.serviceDate,coreCandidate.route,coreCandidate.order);

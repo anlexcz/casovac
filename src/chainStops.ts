@@ -1,3 +1,4 @@
+import {freshObservation} from './telemetry.ts';
 import type {Stop} from './tripData';
 import {sameTransitionStop} from './terminalMatch.ts';
 import {validBlockBoundary} from './blockPair.ts';
@@ -88,7 +89,7 @@ export function selectDatedChainPartner(snapshot:ChainSnapshot|null,pair:BlockPa
   !validServiceDate(date)||next.serviceDate!==date||next.tripId!==pair.partner.tripId)return null;
  const candidates=snapshot.related.filter(candidate=>{
   const start=absoluteTimestamp(candidate.start);
-  return candidate.tripId===pair.partner.tripId&&candidate.line===pair.partner.line&&start!==null&&
+  return freshObservation(candidate.observedAt??null,now)&&candidate.tripId===pair.partner.tripId&&candidate.line===pair.partner.line&&start!==null&&
    [next.stops[0]?.arrival,next.stops[0]?.departure].some(time=>{
     const seconds=gtfsSeconds(time??'');
     const expected=seconds===null?null:serviceInstant(date,seconds);

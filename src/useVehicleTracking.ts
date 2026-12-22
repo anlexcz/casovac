@@ -7,7 +7,7 @@ import type {TrackedService} from './trackedService.ts';
 import {selectTrip,stateOf} from './tripSelection';
 import {readLastSeen,saveLastSeen,extractRecordedVehicle} from './lastSeen';
 import type {LastSeen} from './lastSeen';
-import {observationTimestamp} from './remoteTracking';
+import {observationTimestamp,freshFeature} from './telemetry.ts';
 import {path,normalize,orderOf,vehicleId,selectedTripId} from './featureUtils';
 import type {Feature,Obj} from './featureUtils';
 import type {GpsFix} from './position';
@@ -142,7 +142,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
       source:selected?(selected===handoffFallbackRef.current?.feature?'handoff_pending':'unique_order'):'ambiguous_or_missing',candidateVehicles:candidates,queryMode});
      // A retained snapshot must not update lastSeenAt as though Golemio
      // had just measured the tram again. Only a newly received feature can.
-     if(selected&&(standard.includes(selected)||queryMode==='knownVehicle')&&
+     if(selected&&freshFeature(selected,Date.now())&&(standard.includes(selected)||queryMode==='knownVehicle')&&
       selected!==handoffFallbackRef.current?.feature){
       const loc=selected.geometry?.coordinates;
       const coords=Array.isArray(loc)&&loc.length>=2?loc:null;
@@ -154,7 +154,8 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        lastStop:String(path(p,'last_stop.name')??''),nextStop:String(path(p,'next_stop.name')??''),
        state:String(path(p,'state_position')??''),
        route:String(path(selected,'properties.trip.gtfs.route_short_name')??active![0])};
-      if(value.vehicle!=='—'){saveLastSeen(value);setLastSeen(value);}
+      if(value.vehicle!=='—'&&value.lastPositionAt!==null&&
+       (known?.lastPositionAt==null||value.lastPositionAt>known.lastPositionAt)){saveLastSeen(value);setLastSeen(value);}
       setRelatedVehicle(null);
      }
      setFeatures(fetched);setQueryMode(queryMode);setTerminalCandidates(terminalCandidatesFound);setLastFetch(Date.now());setError('');

@@ -1,3 +1,4 @@
+import {observationTimestamp} from './telemetry.ts';
 import {useEffect,useRef,useState} from 'react';
 import {golemioJson} from './golemioClient';
 import {path,normalize,vehicleId,orderOf,selectedTripId,routeOf,stateOfFeature,rawTripOf} from './featureUtils';
@@ -5,7 +6,7 @@ import type {Feature,Obj} from './featureUtils';
 
 export type ChainTrip={
   line:string;order:string;tripId:string;vehicle:string;state:string;
-  start:unknown;lastStop:unknown;nextStop:unknown;rawTrip:unknown;source:string;
+  start:unknown;lastStop:unknown;nextStop:unknown;rawTrip:unknown;source:string;observedAt?:number|null;
 };
 export type ChainSnapshot={
   target:string;vehicle:string;time:number;relatedLine:string;
@@ -21,7 +22,7 @@ const summarize=(f:Feature,source:string):ChainTrip=>({
  start:path(f,'properties.trip.start_timestamp')??null,
  lastStop:path(f,'properties.last_position.last_stop')??null,
  nextStop:path(f,'properties.last_position.next_stop')??null,
- rawTrip:rawTripOf(f),source
+ rawTrip:rawTripOf(f),source,observedAt:observationTimestamp(f)
 });
 export function useChainDiagnostics(args:{
   active:[string,string]|null;knownVehicle:string;token:string;enabled:boolean;companionLine:string;
