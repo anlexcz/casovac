@@ -102,6 +102,14 @@ test('short interstop runs have at least a brief preview while honouring user ce
   {...stops[0],departure:'10:00:00'},
   {...stops[1],arrival:'10:00:40'}
  ];
- assert.equal(approachPreviewSeconds(short,1,90),12);
+ assert.equal(approachPreviewSeconds(short,1,90),30);
  assert.equal(approachPreviewSeconds(short,1,10),10);
+});
+
+test('stale movement cannot initiate a preview',()=>{
+ assert.equal(pick({evidence:state('on_track',0,1,false)}),null);
+});
+test('short predecessor segment can preview one stop earlier',()=>{
+ const short=[{...stops[0],departure:'10:00:00'},{...stops[1],arrival:'10:00:20'},stops[2]];
+ assert.equal(pick({stops:short,currentIndex:0,remainingToCurrent:5,remainingToTarget:i=>i===1?25:60})?.index,2);
 });
