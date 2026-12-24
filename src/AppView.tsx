@@ -232,9 +232,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    peerReasons={peerReasons} peerLastKnown={peerLastKnown}/>
   </div>}
 
-  {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setSettings(false);}}>
+  {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget){setTokenVisible(false);setSettings(false);}}}>
    <div className="modal settingsModal" role="dialog" aria-modal="true" aria-label="Nastavení">
-    <div className="row"><h2>Nastavení</h2><button className="iconButton" onClick={()=>setSettings(false)} aria-label="Zavřít">✕</button></div>
+    <div className="row"><h2>Nastavení</h2><button className="iconButton" onClick={()=>{setTokenVisible(false);setSettings(false);}} aria-label="Zavřít">✕</button></div>
     <section className="settingsGroup settingsDisplay" aria-label="Vzhled a zobrazení"><h3 className="settingsSectionHeading">Vzhled a zobrazení</h3>
     <label className="settingsToggle"><span><strong>Rozestupy spojů</strong><small>Odstup předchozího a následujícího spoje na společné trase, pokud jsou dostupná spolehlivá data.</small></span><input type="checkbox" role="switch" checked={showHeadways} onChange={e=>setShowHeadways(e.target.checked)}/></label>
     <label className="settingsToggle"><span><strong>Barevné hodnocení pořadí</strong><small>Barevně odlišuje pravděpodobné změny pořadí okolních spojů. Nemění jejich výběr ani řazení.</small></span><input type="checkbox" role="switch" checked={neighbourSettings.colourOrder} onChange={e=>updateNeighbourSettings({colourOrder:e.target.checked})}/></label>
@@ -250,11 +250,11 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <p className="hint">Automatické rozbalení závisí na dostupných datech a potvrzeném postupu spoje.</p>
     </section>
     <section className="settingsGroup" aria-label="Data a úložiště"><h3 className="settingsSectionHeading">Data a úložiště</h3>
-    <label htmlFor="token">GOLEMIO API KLÍČ</label>
-    <div className="search"><input id="token" type={tokenVisible?'text':'password'} value={token} onChange={e=>setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="X-Access-Token"/><button onClick={()=>setTokenVisible(v=>!v)}>{tokenVisible?'Skrýt':'Ukázat'}</button></div>
-    <label className="rememberOption"><input type="checkbox" checked={rememberToken} onChange={e=>setRememberToken(e.target.checked)}/><span>Zapamatovat klíč v tomto prohlížeči</span></label>
-    <p className="hint">Při zapamatování se token uloží nešifrovaně v localStorage tohoto prohlížeče. Neukládá se na GitHub ani do URL; čtou ho však skripty stránky a může být dostupný rozšířením.</p>
-    <button className="quiet full" disabled={!token} onClick={forget}>Zapomenout API klíč</button>
+    <div className="row"><label htmlFor="token">Golemio API klíč</label><span className="status">{token.trim()?'Zadán · platnost neověřena':'Nezadán'}</span></div>
+    <div className="search"><input id="token" type={tokenVisible?'text':'password'} value={token} onChange={e=>setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="X-Access-Token"/><button type="button" aria-pressed={tokenVisible} onClick={()=>setTokenVisible(v=>!v)}>{tokenVisible?'Skrýt':'Ukázat'}</button></div>
+    <label className="settingsToggle"><span><strong>Zapamatovat API klíč</strong><small>Uložit nešifrovaně v tomto prohlížeči. Klíč mohou číst skripty stránky a některá rozšíření.</small></span><input type="checkbox" role="switch" checked={rememberToken} onChange={e=>setRememberToken(e.target.checked)}/></label>
+    <button type="button" className="quiet full" disabled={!token} onClick={()=>{if(window.confirm('Zapomenout API klíč? Pro další živé sledování jej bude potřeba znovu zadat.')){setTokenVisible(false);forget();}}}>Zapomenout API klíč</button>
+    <div className="settingsStorageInfo"><h4>Lokální data</h4><p className="hint">Uživatelské preference zůstávají v tomto prohlížeči. Síťová diagnostika uchovává detailní historii 24 hodin a denní souhrny 90 dní. Sběr probíhá i při vypnutém debug režimu.</p><p className="hint">Podrobnosti, export a mazání síťové historie jsou dostupné v diagnostice. Data se nesynchronizují mezi zařízeními.</p></div>
     </section>
     <section className="settingsGroup" aria-label="Pokročilé"><h3 className="settingsSectionHeading">Pokročilé</h3>
     <label className="rememberOption"><input type="checkbox" checked={debugEnabled} onChange={e=>setDebugEnabled(e.target.checked)}/><span>Debug režim</span></label>
@@ -263,7 +263,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <section className="settingsGroup" aria-label="O aplikaci"><h3 className="settingsSectionHeading">O aplikaci</h3>
     <p className="hint">Časovač · sledování spojů PID. Jízdní řády GTFS a provozní údaje Golemio.</p>
     </section>
-    <button className="primary full" onClick={()=>setSettings(false)}>Hotovo</button>
+    <button className="primary full" onClick={()=>{setTokenVisible(false);setSettings(false);}}>Hotovo</button>
    </div>
   </div>}
  </main>;
