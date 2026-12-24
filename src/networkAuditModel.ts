@@ -1,7 +1,8 @@
 import {pragueDate,shiftServiceDate} from './serviceClock.ts';
 export type NetworkEventKind='http'|'cache'|'coalesced'|'rejected';
 export type HttpOutcome='success'|'error'|'aborted';
-export type NetworkEvent={at:string;atMs:number;scenario:string;source:string;endpoint:string;kind:NetworkEventKind;
+export type PageContext={visibility:string;online:boolean|null;revision:number;sinceChangeMs:number;hiddenMs:number|null;lastEvent:string};
+export type NetworkEvent={context?:PageContext;startContext?:PageContext;reason?:string;queueMs?:number;retry?:number;at:string;atMs:number;scenario:string;source:string;endpoint:string;kind:NetworkEventKind;
  status:number|null;outcome:HttpOutcome|null;durationMs:number|null;ttlMs:number|null};
 export type Metrics={http:number;cache:number;coalesced:number;rejected:number;successes:number;errors:number;
  aborted:number;rateLimited:number;timed:number;totalMs:number;minDurationMs:number|null;maxDurationMs:number|null};
