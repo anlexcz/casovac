@@ -1,4 +1,3 @@
-import './mainScreen.css';
 import './settingsDisplay.css';
 import {useEffect,useRef,useState} from 'react';
 import StopNeighbourSheet from './StopNeighbourSheet';
