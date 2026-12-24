@@ -18,6 +18,7 @@ export class LivePositionStore{
   if(scope!==this.scope){this.scope=scope;this.generation++;this.samples.clear();}
   return this.generation;
  }
+ captureGeneration(){return this.generation;}
  clear(){this.scope='';this.generation++;this.samples.clear();}
  ingest(generation:number,features:readonly Feature[],now=Date.now()):number{
   if(generation!==this.generation||!this.scope)return 0;
