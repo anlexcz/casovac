@@ -1,4 +1,4 @@
-import {Fragment,useLayoutEffect,useRef} from 'react';
+import {Fragment,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import type {Stop} from './tripData';
 import {formatStopTime} from './tripData';
@@ -14,6 +14,33 @@ type Props={
  predecessor:{line:string;order:string;stops:Stop[]}|null;
  activeLine:string;visualBoundary:boolean;
 };
+// Keep the closing region in flow until its transition finishes. Its
+// content is inert immediately, and live updates never restart the animation.
+function InlineNeighbour({open,children}:{open:boolean;children?:ReactNode}){
+ const [retained,setRetained]=useState(open);
+ const [visible,setVisible]=useState(false);
+ const last=useRef<ReactNode>(null);
+ useLayoutEffect(()=>{if(open)last.current=children;},[open,children]);
+ useLayoutEffect(()=>{
+  let frame=0,second=0;
+  let timer:number|undefined;
+  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if(open){
+   setRetained(true);
+   if(reduced)setVisible(true);
+   else frame=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>setVisible(true));});
+  }else{
+   setVisible(false);
+   if(reduced)setRetained(false);
+   else timer=window.setTimeout(()=>setRetained(false),240);
+  }
+  return()=>{cancelAnimationFrame(frame);cancelAnimationFrame(second);if(timer!==undefined)window.clearTimeout(timer);};
+ },[open]);
+ if(!open&&!retained)return null;
+ return <div className={'sn-inline-motion'+(visible?' sn-inline-visible':'')} aria-hidden={!open} ref={node=>{if(node)node.toggleAttribute('inert',!open);}}>
+  <div className="sn-inline-clip">{open?children:last.current}</div>
+ </div>;
+}
 function signed(remaining:number|null){
  if(remaining===null)return '—';
  const elapsed=-remaining,abs=Math.abs(elapsed);
@@ -115,7 +142,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     <time className="scheduledTime" aria-label="Čas podle jízdního řádu">{formatStopTime(current.departure||current.arrival)}</time>
    </span>
   </div>
-  {neighbourIndex===index&&neighbourContent}
+  <InlineNeighbour key={tripId+'|'+index} open={neighbourIndex===index}>{neighbourIndex===index?neighbourContent:null}</InlineNeighbour>
   {shown.map(entry=>{
    const {stop,index:n,continuation:isNext,changeTo,localIndex}=entry;
    return <Fragment key={(isNext?'next-':'current-')+n}>
@@ -133,7 +160,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
       </button>
      )}
     </div>
-    {!isNext&&neighbourIndex===localIndex&&neighbourContent}
+    {!isNext&&<InlineNeighbour key={tripId+'|'+localIndex} open={neighbourIndex===localIndex}>{neighbourIndex===localIndex?neighbourContent:null}</InlineNeighbour>}
    </Fragment>;
   })}
   {allStops.length-currentIndex-1>6&&<button type="button" className="moreStops" onClick={onExpand}>

@@ -54,3 +54,10 @@
 
 .sn-sheet .sn-estimated{font-size:10px;font-weight:450;color:#7f8d9b;white-space:nowrap;letter-spacing:-.1px}
 @media(max-width:370px){.sn-sheet .sn-estimated{font-size:9px}.sn-sheet .sn-delay{gap:3px}}
+
+/* Animate only the disclosure, never ordinary live data updates. */
+.sn-inline-motion{display:grid;grid-template-rows:0fr;opacity:0;min-width:0;transition:grid-template-rows 220ms cubic-bezier(.22,1,.36,1),opacity 180ms ease;overflow-anchor:none}
+.sn-inline-motion.sn-inline-visible{grid-template-rows:1fr;opacity:1}
+.sn-inline-clip{min-height:0;min-width:0;overflow:hidden}
+.sn-inline-motion[aria-hidden="true"]{pointer-events:none}
+@media(prefers-reduced-motion:reduce){.sn-inline-motion{transition:none}}
