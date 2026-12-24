@@ -9,3 +9,27 @@
 :root{color-scheme:dark}.mainHeader,.mainIdentity,.mainTracking,.mainStopBoard{min-width:0}.mainTracking .trackingState{margin:0}.mainStopBoard .departureNumbers{min-width:0}.mainStopBoard .liveOffset{min-width:5ch;text-align:right}.mainStopBoard .scheduledTime{min-width:5ch;text-align:right}.mainStopBoard .sn-fixed-status{min-height:44px;box-sizing:border-box}.mainStopBoard .sn-fixed-status>span:first-child{white-space:normal;overflow-wrap:anywhere}.mainStopBoard .sn-fixed-status{height:auto}.sn-status-detail{display:block;overflow-wrap:anywhere}.sn-legend{font-size:.75rem;padding:4px 0}.sn-legend summary{cursor:pointer;min-height:32px;display:list-item}.mainHeader .headActions button{touch-action:manipulation}@media(max-width:360px){.appShell .mainStopBoard>.activeDeparture{grid-template-columns:minmax(0,1fr);gap:8px}.appShell .mainStopBoard .departureNumbers{grid-template-columns:minmax(0,1fr) max-content;justify-items:end}.appShell .mainStopBoard .departureNumbers .liveOffset{justify-self:start}.mainHeader .mainBrand h1{font-size:clamp(1rem,5vw,1.25rem)}}@media(prefers-reduced-motion:reduce){.mainHeader .refreshTrackFill,.mainStopBoard .activeDeparture,.mainStopBoard .upcomingButton,.mainStopBoard .sn-inline-motion{transition:none!important}.mainStopBoard .sn-row{animation:none!important}}
 
 @media(max-width:360px){.appShell .mainStopBoard .departingTextGhost{grid-template-columns:minmax(0,1fr);gap:8px}}.mainStopBoard .sn-fixed-status>span:first-child{min-width:0}.mainStopBoard .sn-fixed-status>span:last-child{white-space:nowrap}
+
+
+/* CAS-12b — flat everyday screen; keep timetable geometry and touch targets. */
+.appShell .mainHeader{gap:8px;margin-bottom:16px}
+.mainHeader .headActions{gap:2px}
+.mainHeader .headButton{background:transparent;border-color:transparent}
+.mainHeader .headButton:hover,.mainHeader .headButton:focus-visible{background:#242931}
+.mainHeader .headButton.gpsActive{background:#1d3c33;color:#85e8bd;border-color:transparent}
+.appShell .compactJourney{border:0;padding:12px 10px 6px}
+.appShell .mainIdentity{padding:2px 2px 8px;gap:8px;min-height:0}
+.mainIdentity .identityDetails{gap:4px}
+.mainIdentity .identityDestination{font-weight:600}
+.mainIdentity .vehicleNumber{font-weight:400;color:var(--anlex-muted)}
+.appShell .mainTracking{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;padding:6px 2px 10px}
+.mainTracking .trackingState{flex:1 1 180px;min-width:0;gap:6px;font-size:12px}
+.mainTracking .trackingState strong{font-weight:600;white-space:nowrap}
+.mainTracking .trackingState .trackingDetail{flex:1 1 100px;min-width:0;margin:0;text-align:left;font-size:12px;font-weight:400;color:var(--anlex-muted)}
+.mainTracking .trackingConnection{font-size:12px;line-height:1.3}
+.mainTracking .trackingConnectionOk{color:#65c5ba;display:inline-flex;align-items:center}
+.mainTracking .trackingConnectionNotice{color:#e6b67a;overflow-wrap:anywhere}
+.mainTracking .statusGreen .statusDot{background:#35ca91;box-shadow:none}
+.mainTracking .statusAmber .statusDot{background:#ecac43;box-shadow:none}
+.mainTracking .statusRed .statusDot{background:#ed6464;box-shadow:none}
+@media(max-width:360px){.appShell .mainIdentity{gap:6px}.mainTracking .trackingState{flex-basis:160px}}
