@@ -163,7 +163,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   </div>}
   {error&&<div className="alert" role="status">{error}</div>}
   {active&&<section className="panel journeyPanel compactJourney">
-    <div className="compactIdentity">
+    <div className="compactIdentity mainIdentity" role="group" aria-label="Sledovaný spoj">
       <div className={'serviceBadge '+(visualLine.length>=3?'serviceBadgeThree':'')} aria-label={'Linka '+visualLine+', pořadí '+visualOrder}>
        <div className="routeTile">{visualLine}</div>
        <div className={'orderTile '+(visualOrder.length>=2?'orderTileTwo':'')}>{visualOrder}</div>
@@ -171,11 +171,11 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
       <div className="identityDetails">
        <div className="routeDirection">
         <svg viewBox="0 0 24 24" aria-hidden="true" className="identityIcon"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        <span>{visualDestination}</span>
+        <span className="identityDestination">{visualDestination||"Směr neznámý"}</span>
        </div>
        <div className="vehicleNumber">
         <svg viewBox="0 0 24 24" aria-hidden="true" className="identityIcon"><rect x="5" y="3.5" width="14" height="15" rx="3" fill="none" stroke="currentColor" strokeWidth="1.9"/><path d="M5 11h14M8 7.5h2m4 0h2M8 18.5l-2 3m10-3 2 3M9 21h6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"/></svg>
-        <span>#{chosen?vehicleId(chosen):lastSeen?.vehicle??'—'}</span>
+        <span aria-label={'Evidenční číslo '+(chosen?vehicleId(chosen):lastSeen?.vehicle??'neznámé')}>#{chosen?vehicleId(chosen):lastSeen?.vehicle??'—'}</span>{!chosen&&lastSeen?.vehicle&&<small className="identityLastKnown">Poslední známý</small>}
        </div>
        {showHeadways&&<HeadwayDetails planned={plannedHeadways.data}
         loading={plannedHeadways.loading} live={plannedLiveHeadways}
