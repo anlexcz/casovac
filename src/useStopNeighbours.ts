@@ -193,6 +193,9 @@ export function useStopNeighbours(args:{
  const manualCycle=useRef(-1);
  const busy=useRef(false);
  const lastRefresh=useRef(0);
+ const [completedAt,setCompletedAt]=useState<{key:string;at:number}>({key:'',at:0});
+ const [detailPending,setDetailPending]=useState(false);
+ const [transitionPending,setTransitionPending]=useState(false);
  const eta=stop?countdownSeconds(stop.arrival||stop.departure,now,date):null;
  const delayRaw=path(ownFeature,'properties.last_position.delay.actual');
  const interval=neighbourPollMs(eta===null?null:eta+(freshFeature(ownFeature,now)&&typeof delayRaw==='number'?delayRaw:0));
@@ -222,21 +225,23 @@ export function useStopNeighbours(args:{
   stop?.arrival||stop?.departure||''].join('|');
  useEffect(()=>{
   if(!enabled||!readyBoard||!selectedStopId){
+   setTransitionPending(false);
    setTransition({key:transitionKey,data:new Map(),ready:false});return;
   }
-  if(!date){setTransition({key:transitionKey,data:new Map(),ready:true});return;}
+  if(!date){setTransitionPending(false);setTransition({key:transitionKey,data:new Map(),ready:true});return;}
   const cached=continuationCache.get(transitionKey);
-  if(cached){setTransition({key:transitionKey,data:cached,ready:true});return;}
+  if(cached){setTransitionPending(false);setTransition({key:transitionKey,data:cached,ready:true});return;}
   let alive=true;
   const time=gtfsSeconds(stop?.arrival||stop?.departure||'');
-  if(time===null){setTransition({key:transitionKey,data:new Map(),ready:true});return;}
+  if(time===null){setTransitionPending(false);setTransition({key:transitionKey,data:new Map(),ready:true});return;}
+  setTransitionPending(true);
   void findBoardContinuations(readyBoard,date,time,pidStatic,selectedStopId).then(data=>{
    if(!alive)return;
    continuationCache.set(transitionKey,data);
    if(continuationCache.size>80)continuationCache.delete(continuationCache.keys().next().value!);
-   setTransition({key:transitionKey,data,ready:true});
+   setTransition({key:transitionKey,data,ready:true});setTransitionPending(false);
   }).catch(()=>{
-   if(alive)setTransition({key:transitionKey,data:new Map(),ready:true});
+   if(alive){setTransition({key:transitionKey,data:new Map(),ready:true});setTransitionPending(false);}
   });
   return()=>{alive=false;};
  },[enabled,readyBoard,selectedStopId,transitionKey,date]);
@@ -451,7 +456,7 @@ export function useStopNeighbours(args:{
  // and delayed LIVE candidates.
  useEffect(()=>{
   if(!enabled||!readyBoard||!effectiveStop||index===null||
-   live.key!==key||!live.complete)return;
+   live.key!==key||!live.complete){setDetailPending(false);return;}
   let alive=true;const controller=new AbortController();
   const ownSeconds=gtfsSeconds(effectiveStop.arrival||effectiveStop.departure||'')??0;
   const liveIds=new Set(live.features.map(selectedTripId));
@@ -469,6 +474,7 @@ export function useStopNeighbours(args:{
    .map(d=>[boardTripKey(d),d])).values()].slice(0,40);
   const candidates=candidateRows.map(d=>({key:boardTripKey(d),id:d.trip!.id!,date:d.serviceDate??'',line:d.route!.short_name!,stopId:d.stop!.id!}));
   // Do not blank an already rendered board for routine enrichment updates.
+  setDetailPending(true);
   setDetail(old=>({key,stops:old.key===key?old.stops:new Map(),
    complete:old.key===key&&old.complete}));
   void (async()=>{
@@ -480,8 +486,8 @@ export function useStopNeighbours(args:{
     if(!alive)return;
     batch.forEach((candidate,i)=>{if(values[i].length)found.set(candidate.key,values[i]);});
    }
-   if(alive)setDetail(old=>({key,stops:new Map([
-    ...(old.key===key?[...old.stops]:[]),...found]),complete:true}));
+   if(alive){setDetail(old=>({key,stops:new Map([
+    ...(old.key===key?[...old.stops]:[]),...found]),complete:true}));setDetailPending(false);}
   })();
   return()=>{alive=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -565,10 +571,13 @@ export function useStopNeighbours(args:{
   }
  }
  const activeState=boardState.key===key?boardState:null;
- const refreshing=!!activeState?.loading||livePending||!!readyBoard&&!complete;
+ const refreshing=enabled&&(!!activeState?.loading||livePending||detailPending||transitionPending);
+ useEffect(()=>{
+  if(enabled&&complete&&!refreshing&&!activeState?.error&&!liveIncomplete)setCompletedAt({key,at:Date.now()});
+ },[enabled,key,complete,refreshing,activeState?.at,activeState?.error,liveIncomplete,refreshCycle]);
  busy.current=refreshing;
  return {result,gate,probeDepartureBoard,complete,liveIncomplete,refresh:()=>requestRefresh(true),
   loading:refreshing,
   error:activeState?.error||(liveIncomplete?'Část živých poloh není dostupná.':''),
-  updatedAt:activeState?.at??cached?.at??0};
+  updatedAt:completedAt.key===key?completedAt.at:0};
 }
