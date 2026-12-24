@@ -15,10 +15,12 @@ function completion(tx:IDBTransaction):Promise<void>{
 export class IndexedNetworkAudit{
  private connection:Promise<IDBDatabase|null>|null=null;
  private lastPrune=0;
+ private retryAt=0;
  private readonly name:string;
  constructor(name=dbName){this.name=name;}
  private open():Promise<IDBDatabase|null>{
   if(this.connection)return this.connection;
+  if(Date.now()<this.retryAt)return Promise.resolve(null);
   this.connection=new Promise(resolve=>{
    if(typeof indexedDB==='undefined'){resolve(null);return;}
    let settled=false;
@@ -31,11 +33,13 @@ export class IndexedNetworkAudit{
      db.createObjectStore(DETAIL,{autoIncrement:true}).createIndex('atMs','atMs');
      db.createObjectStore(DAILY,{keyPath:'day'});
     };
-    req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();this.connection=null;};finish(db);};
+    req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();this.connection=null;};db.onclose=()=>{this.connection=null;};finish(db);};
     req.onerror=()=>finish(null);req.onblocked=()=>finish(null);
    }catch{finish(null);}
   });
-  return this.connection;
+  const opening=this.connection;
+  void opening.then(db=>{if(!db&&this.connection===opening){this.connection=null;this.retryAt=Date.now()+5000;}});
+  return opening;
  }
  async append(event:NetworkEvent):Promise<boolean>{
   const db=await this.open();if(!db)return false;
@@ -49,7 +53,7 @@ export class IndexedNetworkAudit{
    await done;
    if(Date.now()-this.lastPrune>300000){this.lastPrune=Date.now();void this.prune(Date.now());}
    return true;
-  }catch{return false;}
+  }catch{db.close();this.connection=null;this.retryAt=Date.now()+5000;return false;}
  }
  async prune(now:number):Promise<boolean>{
   const db=await this.open();if(!db)return false;
