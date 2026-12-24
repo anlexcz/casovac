@@ -18,7 +18,7 @@ type Subscriber={priority:number;deadline:number;source:string;ttlMs:number;
  resolve:(value:unknown)=>void;reject:(reason:unknown)=>void;cleanup:()=>void};
 type Job={key:string;url:string;token:string;sequence:number;notBefore:number;queuedAt:number;
  subscribers:Set<Subscriber>;retries:number;preemptions:number};
-type Attempt={job:Job;controller:AbortController;interruption:'preempt'|'orphan'|null};
+type Attempt={job:Job;controller:AbortController;interruption:'preempt'|'orphan'|'page-hidden'|null};
 type CoordinatorOptions={fetcher?:typeof fetch;spacingMs?:number;attemptTimeoutMs?:number;
  retryBaseMs?:number;random?:()=>number;maxPending?:number};
 
@@ -68,6 +68,15 @@ const transient=(error:unknown)=>error instanceof GolemioTimeoutError||
 const priority=(job:Job)=>Math.min(...[...job.subscribers].map(s=>s.priority));
 
 export class GolemioCoordinator{
+ private paused=false;
+ setPaused(paused:boolean){
+  this.paused=paused;
+  if(paused){
+   if(this.wake!==undefined){clearTimeout(this.wake);this.wake=undefined;}
+   if(this.active){this.active.interruption='page-hidden';this.active.controller.abort();}
+   for(const job of [...this.jobs.values()]){this.log(job,'rejected',{reason:'page-hidden'});this.finish(job,undefined,abortError());}
+  }else this.kick();
+ }
  private cache=new Map<string,Entry>();
  private jobs=new Map<string,Job>();
  private active:Attempt|null=null;
@@ -140,6 +149,7 @@ export class GolemioCoordinator{
  }
  request<T>(rawUrl:string,token:string,ttlMs:number,level:GolemioPriority='high',
   options:GolemioRequestOptions={}):Promise<T>{
+  if(this.paused)return Promise.reject(abortError());
   if(options.signal?.aborted){recordNetworkEvent({source:options.source??'golemioClient',url:rawUrl,kind:'rejected',reason:'already-aborted',ttlMs});return Promise.reject(abortError());}
   let url:string;
   try{url=canonicalUrl(rawUrl);}catch(error){return Promise.reject(error);}
@@ -186,6 +196,7 @@ export class GolemioCoordinator{
   this.kick();return promise;
  }
  private pump(){
+  if(this.paused)return;
   if(this.wake!==undefined){clearTimeout(this.wake);this.wake=undefined;}
   this.expire();
   const now=this.now();
@@ -230,7 +241,7 @@ export class GolemioCoordinator{
   // The timeout covers response headers AND body. Race guarantees a stuck
   // fetch/mock cannot hold the queue even if it neglects AbortSignal.
   const read=async()=>{
-   if(signal.aborted)throw abortError();
+   if(signal.aborted||this.paused)throw abortError();
    httpStarted=true;started=this.now();atMs=Date.now();startContext=pageContext();
    timer=setTimeout(()=>{timeout=true;controller.abort();},this.attemptTimeoutMs);
    let response:Response;
@@ -306,6 +317,12 @@ export class GolemioCoordinator{
  }
 }
 const coordinator=new GolemioCoordinator();
+if(typeof document!=='undefined'){
+ const sync=()=>coordinator.setPaused(document.hidden);
+ sync();document.addEventListener('visibilitychange',sync);
+ window.addEventListener('pagehide',()=>coordinator.setPaused(true));
+ window.addEventListener('pageshow',sync);
+}
 export function golemioJson<T>(url:string,token:string,ttlMs:number,priority:GolemioPriority='high',
  options:GolemioRequestOptions={}):Promise<T>{
  return coordinator.request<T>(url,token,ttlMs,priority,options);

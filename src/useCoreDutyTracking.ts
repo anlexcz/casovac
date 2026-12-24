@@ -30,7 +30,7 @@ export function useCoreDutyTracking(service:TrackedService|null,token:string){
     const checkedAt=Date.now();
     const decision=decideCoreDuty((response as {features:Feature[]}).features,service,checkedAt);
     if(alive)setSnapshot({key,decision,checkedAt,error:''});
-   }catch(e){if(alive)setSnapshot(old=>({key,decision:old.key===key?old.decision:EMPTY,
+   }catch(e){if(alive&&!(e instanceof DOMException&&e.name==='AbortError'))setSnapshot(old=>({key,decision:old.key===key?old.decision:EMPTY,
      checkedAt:old.key===key?old.checkedAt:0,error:e instanceof Error?e.message:String(e)}));}
    finally{working=false;}
   };

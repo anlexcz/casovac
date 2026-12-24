@@ -126,7 +126,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
          }else queryMode='knownVehicleOnOtherTrip';
         }else queryMode='globalScanNoMatch';
        }
-      }catch(e){if(controller.signal.aborted)throw e;queryMode='globalScanError';}
+      }catch(e){if(controller.signal.aborted||e instanceof DOMException&&e.name==='AbortError')throw e;queryMode='globalScanError';}
      }
      if(!alive||controller.signal.aborted)return;
      if(related)setRelatedVehicle(related);
@@ -172,13 +172,13 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
      }
      setFeatures(fetched);setQueryMode(queryMode);setTerminalCandidates(terminalCandidatesFound);setLastFetch(Date.now());setError('');
     }
-   }catch(e){if(alive&&!controller.signal.aborted){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
+   }catch(e){if(alive&&!controller.signal.aborted&&!(e instanceof DOMException&&e.name==='AbortError')){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
    finally{busy=false;if(alive)setLoading(false);}
   }
   const scheduler=new LiveScheduler(async batch=>{
    const started=Date.now();setPollStartedAt(started);setCycleStats(s=>({...s,started:s.started+1,running:true}));
    let failed=false;
-   try{await refresh();if(alive){neighbourPulse.current?.(batch.tick);await peerRefresh.current?.();}}
+   try{await refresh();if(alive&&!document.hidden){neighbourPulse.current?.(batch.tick);await peerRefresh.current?.();}}
    catch(e){failed=true;throw e;}
    finally{if(alive){const duration=Date.now()-started;setCycleStats(s=>({...s,finished:s.finished+1,failed:s.failed+Number(failed),overruns:s.overruns+Number(duration>8000),lastDurationMs:duration,running:false}));}}
   });

@@ -14,6 +14,9 @@ export class LiveScheduler{
  private lastTick=-1;
  private timer:ReturnType<typeof setInterval>|null=null;
  private disposed=false;
+ private resumePending=false;
+ private visible=()=>typeof document==='undefined'||!document.hidden;
+ private onVisibility=()=>{if(this.visible()){this.resumePending=true;void this.tick().catch(()=>{});}};
  private readonly run:LiveRunner;
  private readonly maxKeys:number;
  private readonly clock:()=>number;
@@ -27,9 +30,10 @@ export class LiveScheduler{
  }
  removeDemand(owner:string){this.demands.delete(owner);}
  async tick(now=this.clock()):Promise<boolean>{
-  if(this.disposed||this.active||!Number.isFinite(now)||now<0)return false;
+  if(this.disposed||this.active||!this.visible()||!Number.isFinite(now)||now<0)return false;
   const tick=Math.floor(now/LIVE_TICK_MS);
-  if(tick<=this.lastTick)return false;
+  if(!this.resumePending&&tick<=this.lastTick)return false;
+  if(this.resumePending){this.resumePending=false;this.served.clear();}
   this.lastTick=tick;
   const merged=new Map<string,LiveDemand>();
   for(const items of this.demands.values())for(const item of items){
@@ -46,14 +50,16 @@ export class LiveScheduler{
   // Record attempts, not successful observations; failures retry on next due cycle.
   for(const item of due)this.served.set(item.key,tick);
   try{await this.run({tick,keys:due.map(x=>x.key)},controller.signal);return !controller.signal.aborted;}
-  finally{if(this.active===controller)this.active=null;}
+  finally{if(this.active===controller)this.active=null;if(this.resumePending&&this.visible()&&!this.disposed)queueMicrotask(()=>void this.tick().catch(()=>{}));}
  }
  start(){
   if(this.disposed||this.timer!==null)return;
   const pulse=()=>{void this.tick().catch(()=>{/* runner owns error diagnostics */});};
+  if(typeof document!=='undefined')document.addEventListener('visibilitychange',this.onVisibility);
   pulse();this.timer=setInterval(pulse,LIVE_TICK_MS);
  }
  dispose(){
+  if(typeof document!=='undefined')document.removeEventListener('visibilitychange',this.onVisibility);
   this.disposed=true;if(this.timer!==null)clearInterval(this.timer);
   this.timer=null;this.active?.abort();this.demands.clear();this.served.clear();
  }
