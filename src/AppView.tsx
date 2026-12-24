@@ -1,5 +1,5 @@
 import './settingsDisplay.css';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import StopNeighbourSheet from './StopNeighbourSheet';
 import Diagnostics from './Diagnostics';
 import StopBoard from './StopBoard';
@@ -11,9 +11,22 @@ import {OWN_VEHICLE_POLL_MS,OWN_VEHICLE_RETAIN_MS} from './pollingCadence.ts';
 import {neighbourStopIdentity,neighbourResultMatchesStop} from './neighbourStopIdentity';
 import {onlyPreviouslySharedPeers} from './autoNeighbourNovelty.ts';
 import ApiDashboard from './ApiDashboard.tsx';
+import {retainedBoard} from './retainedBoard.ts';
+import type {BoardSnapshot} from './retainedBoard.ts';
+import type {Stop} from './tripData';
 
 type Props=ReturnType<typeof useAppController>;
 export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
+ const boardScope=active&&token.trim()?JSON.stringify([active,selectedTrip,token]):'';
+ const boardMemory=useRef<BoardSnapshot<Stop>|null>(null);
+ const boardValid=!!boardScope&&!!tripId&&trip.tripId===tripId&&displayedIndex!==null&&!!highlightedStop;
+ const fallbackBoard=boardValid?null:retainedBoard(boardMemory.current,boardScope,tripId,trip.serviceDate,now);
+ useLayoutEffect(()=>{
+  if(!boardScope||boardMemory.current&&boardMemory.current.scope!==boardScope||
+    tripId&&boardMemory.current&&boardMemory.current.tripId!==tripId||
+    trip.serviceDate&&boardMemory.current?.date&&boardMemory.current.date!==trip.serviceDate)boardMemory.current=null;
+  if(boardValid&&displayedIndex!==null)boardMemory.current={scope:boardScope,tripId,date:trip.serviceDate,index:displayedIndex,stops:trip.stops,destination:trip.headsign||visualDestination,at:now};
+ },[boardScope,boardValid,tripId,trip.serviceDate,trip.stops,trip.headsign,displayedIndex,visualDestination,now]);
  const [dismissedStop,setDismissedStop]=useState('');
  const [menuOpen,setMenuOpen]=useState(false);
  const menuRef=useRef<HTMLDivElement>(null);
@@ -173,7 +186,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
       <div className="identityDetails">
        <div className="routeDirection">
         <svg viewBox="0 0 24 24" aria-hidden="true" className="identityIcon"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        <span className="identityDestination">{visualDestination||"Směr neznámý"}</span>
+        <span className="identityDestination">{fallbackBoard?.destination||visualDestination||"Směr neznámý"}</span>
        </div>
        <div className="vehicleNumber">
         <svg viewBox="0 0 24 24" aria-hidden="true" className="identityIcon"><rect x="5" y="3.5" width="14" height="15" rx="3" fill="none" stroke="currentColor" strokeWidth="1.9"/><path d="M5 11h14M8 7.5h2m4 0h2M8 18.5l-2 3m10-3 2 3M9 21h6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"/></svg>
@@ -197,7 +210,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
       {dataState.connection==='API dostupné'?<><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg><span className="srOnly">API dostupné</span></>:dataState.connection}
      </span>
     </div>
-    {highlightedStop&&displayedIndex!==null?
+    {boardValid?
      <StopBoard neighboursEnabled={neighbourSettings.enabled} stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
       neighbourIndex={sheetOpen?sheetIndex:null} neighbourPlatformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
@@ -220,7 +233,10 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
        {line:plannedHandoff.next.line,order:plannedHandoff.next.order,stops:nextTrip.stops}:null}
       predecessor={previousContinuity.ok&&previousPartner&&previousTrip.tripId===previousPartner.tripId?
        {line:previousPartner.line,order:previousPartner.order,stops:previousTrip.stops}:null}/>
-     :<div className="compactEmpty">
+     :fallbackBoard?<>
+      <p className="hint" role="status">Poslední známý jízdní řád · poloha nepotvrzena</p>
+      <StopBoard stops={fallbackBoard.stops} index={fallbackBoard.index} tripId={fallbackBoard.tripId} remaining={null} terminalWaiting={false} expanded={expanded} onExpand={()=>setExpanded(v=>!v)} onOpenStop={()=>{}} animate={false} neutralClock neighboursEnabled={false} continuation={null} predecessor={null} activeLine={active[0]} visualBoundary={false}/>
+     </>:<div className="compactEmpty">
        {loading||trip.loading?'Načítání…':chosen?trip.error||'Jízdní řád nedostupný':lastSeen?
        'Poslední vůz #'+lastSeen.vehicle+' · '+(lastSeen.lastPositionAt!==null?new Date(lastSeen.lastPositionAt).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'čas měření neznámý'):error?'Data jsou dočasně nedostupná':'Pořadí nenalezeno'}
       </div>}
