@@ -8,7 +8,7 @@ const SCENARIO='casovac:network-audit-scenario:v1';
 export const auditScenarios=['default','start','tracking-15m','chain','chooser','stop-board','background','api-outage','other-mode'] as const;
 const sources=new Set(['golemioClient','ownVehicle','ownVehicle-fallback','orderLookup','coreDuty','plannedPeerPositions',
  'tripData','tripData-fallback','onlineBlockPair','chainDiagnostics','neighbourDetail','neighbourPlatform','neighbourPlatformWarmup',
- 'neighbourBoard','neighbourVehicleWarmup','neighbourVehicles','neighbourDiagnostic','rawDebug']);
+ 'neighbourBoard','neighbourManualBoard','neighbourManualVehicles','neighbourVehicleWarmup','neighbourVehicles','neighbourDiagnostic','rawDebug']);
 const db=new IndexedNetworkAudit();
 const pending=new Set<Promise<void>>();
 const fallbackEvents:NetworkEvent[]=[];
