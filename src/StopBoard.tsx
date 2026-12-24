@@ -127,18 +127,18 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
   previous.current=!valid||!current?null:{
    trip:tripId,index:currentIndex,rects,previousName:current.name,
    previousTime:formatStopTime(current.departure||current.arrival),
-   previousOffset:signed(remaining)
+   previousOffset:neutralClock?'—':signed(remaining)
   };
  },[currentIndex,tripId,stops,expanded,animate,terminalWaiting]);
  if(!current)return null;
  return <div className="boardStack" ref={stack}>
   <div ref={activeCard} className={'activeDeparture '+clock+' sb-current-interactive'}
-   role="button" tabIndex={0} aria-expanded={neighbourIndex===index} aria-label={'Zobrazit okolní spoje: '+current.name}
+   role="button" tabIndex={0} aria-expanded={neighbourIndex===index} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(neutralClock?'nedostupný':signed(remaining))}
    onClick={()=>onOpenStop(index!)}
    onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onOpenStop(index!);}}}>
    <span className="activeStopName">{current.name}{marker(connectionMarkers[index!])}</span>
    <span className="departureNumbers">
-    <span className="liveOffset" aria-label="Časový rozdíl vůči jízdnímu řádu">{signed(remaining)}</span>
+    <span className="liveOffset" aria-label="Časový rozdíl vůči jízdnímu řádu">{neutralClock?'—':signed(remaining)}</span>
     <time className="scheduledTime" aria-label="Čas podle jízdního řádu">{formatStopTime(current.departure||current.arrival)}</time>
    </span>
   </div>
