@@ -252,7 +252,7 @@ export function useAppController(){
  const hasDeparted=departedRef.current.confirmed;
  const terminalWaiting=manual===null&&!hasDeparted&&(preparatory||firstStopWaiting)&&
   !!firstStop&& (isBeforeTrip(chosen!)||lifecycle==='at_stop');
- const remoteProgress=useRemoteProgress({tripId,stops:trip.stops,remote,vehicle:chosen,now,terminalWaiting});
+ const remoteProgress=useRemoteProgress({tripId,stops:trip.stops,remote,vehicle:chosen,now,terminalWaiting,serviceDate:trip.serviceDate});
  const terminalName=terminalWaiting?firstStop?.name??null:null;
  const departureEvidence=departureForHandoff({
   remote,progress:remoteProgress,gpsDeparture:departureDetection,
