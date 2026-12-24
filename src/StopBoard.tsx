@@ -2,11 +2,12 @@ import {Fragment,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import type {Stop} from './tripData';
 import {formatStopTime} from './tripData';
+import {departureClock} from './departureClock.ts';
 import {chainBoard} from './chainStops';
 import type {PlatformMarker} from './autoPlatformLifecycle.ts';
 
 type Props={
- stops:Stop[];index:number|null;tripId:string;remaining:number|null;terminalWaiting:boolean;
+ stops:Stop[];index:number|null;tripId:string;remaining:number|null;terminalWaiting:boolean;terminalRegistered?:boolean;
  neighbourPlatformCode?:string;neighboursEnabled?:boolean;neighbourIndex?:number|null;neighbourContent?:ReactNode;
  connectionMarkers?:Record<number,PlatformMarker>;
  expanded:boolean;onExpand:()=>void;onOpenStop:(index:number)=>void;animate:boolean;neutralClock?:boolean;
@@ -52,7 +53,7 @@ type Snapshot={
  trip:string;index:number;rects:Map<number,DOMRect>;
  previousName:string;previousTime:string;previousOffset:string;background:string;color:string;
 };
-export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighboursEnabled=true,neighbourIndex=null,neighbourContent,neighbourPlatformCode}:Props){
+export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,terminalRegistered=false,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighboursEnabled=true,neighbourIndex=null,neighbourContent,neighbourPlatformCode}:Props){
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
@@ -65,7 +66,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  const current=valid?allStops[currentIndex]?.stop:null;
  const end=expanded?allStops.length:Math.min(allStops.length,Math.max(currentIndex+7,neighbourIndex===null?0:board.offset+neighbourIndex+1));
  const shown=valid?allStops.slice(currentIndex+1,end):[];
- const clock=neutralClock?'clockUnknown':terminalWaiting?'clockTerminal':remaining===null?'clockUnknown':remaining>0?'clockEarly':'clockReady';
+ const {clock,hideOffset}=departureClock(remaining,neutralClock,terminalWaiting,terminalRegistered);
  const platform=(i:number)=>neighbourIndex===i&&neighbourPlatformCode?<span className="sn-platform-badge">{neighbourPlatformCode}</span>:null;
  const marker=(kind:PlatformMarker|undefined)=>kind==='join'?
   <span className="stopLinkMark stopLinkMark-join" aria-label="Připojuje se jiná tramvajová linka"
@@ -146,20 +147,20 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
   previous.current=!valid||!current?null:{
    trip:tripId,index:currentIndex,rects,previousName:current.name,
    previousTime:formatStopTime(current.departure||current.arrival),
-   previousOffset:neutralClock?'—':signed(remaining),background,color
+   previousOffset:hideOffset?'—':signed(remaining),background,color
   };
  },[currentIndex,tripId,stops,expanded,animate,terminalWaiting,neighbourIndex]);
  useLayoutEffect(()=>()=>{motion.current.forEach(a=>a.cancel());motion.current=[];},[]);
- useLayoutEffect(()=>{if(previous.current){previous.current.previousOffset=neutralClock?'—':signed(remaining);if(activeCard.current&&!motion.current.some(a=>a.playState==='running'||a.playState==='paused')){const style=getComputedStyle(activeCard.current);previous.current.background=style.backgroundColor;previous.current.color=style.color;}}},[remaining,neutralClock,clock]);
+ useLayoutEffect(()=>{if(previous.current){previous.current.previousOffset=hideOffset?'—':signed(remaining);if(activeCard.current&&!motion.current.some(a=>a.playState==='running'||a.playState==='paused')){const style=getComputedStyle(activeCard.current);previous.current.background=style.backgroundColor;previous.current.color=style.color;}}},[remaining,hideOffset,clock]);
  if(!current)return null;
  return <div className="boardStack mainStopBoard" ref={stack} role="group" aria-label="Zastávkový jízdní řád">
   <div ref={activeCard} className={'activeDeparture '+clock+(neighboursEnabled?' sb-current-interactive':'')}
-   role={neighboursEnabled?"button":undefined} tabIndex={neighboursEnabled?0:undefined} aria-expanded={neighboursEnabled?neighbourIndex===index:undefined} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(neutralClock?'nedostupný':signed(remaining))}
+   role={neighboursEnabled?"button":undefined} tabIndex={neighboursEnabled?0:undefined} aria-expanded={neighboursEnabled?neighbourIndex===index:undefined} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(hideOffset?'nedostupný':signed(remaining))}
    onClick={neighboursEnabled?()=>onOpenStop(index!):undefined}
    onKeyDown={e=>{if(neighboursEnabled&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onOpenStop(index!);}}}>
    <span className="activeStopName">{current.name}{marker(connectionMarkers[index!])}{platform(index!)}</span>
    <span className="departureNumbers">
-    <span className="liveOffset" aria-label="Časový rozdíl vůči jízdnímu řádu">{neutralClock?'—':signed(remaining)}</span>
+    <span className="liveOffset" aria-label="Časový rozdíl vůči jízdnímu řádu">{hideOffset?'—':signed(remaining)}</span>
     <time className="scheduledTime" aria-label="Čas podle jízdního řádu">{formatStopTime(current.departure||current.arrival)}</time>
    </span>
   </div>
