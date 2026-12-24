@@ -14,8 +14,11 @@ export class LiveScheduler{
  private lastTick=-1;
  private timer:ReturnType<typeof setInterval>|null=null;
  private disposed=false;
- constructor(private readonly run:LiveRunner,private readonly maxKeys=8,
-  private readonly clock=()=>performance.now()){
+ private readonly run:LiveRunner;
+ private readonly maxKeys:number;
+ private readonly clock:()=>number;
+ constructor(run:LiveRunner,maxKeys=8,clock=()=>performance.now()){
+  this.run=run;this.maxKeys=maxKeys;this.clock=clock;
   if(!Number.isInteger(maxKeys)||maxKeys<1)throw Error('Invalid batch limit');
  }
  setDemand(owner:string,items:readonly LiveDemand[]){
