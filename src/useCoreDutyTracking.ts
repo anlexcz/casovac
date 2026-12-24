@@ -1,5 +1,6 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {TrackedService} from './trackedService.ts';
+import {corePollInterval} from './corePollInterval.ts';
 import {serviceKey} from './trackedService.ts';
 import {decideCoreDuty} from './coreDutySelection.ts';
 import type {CoreDecision} from './coreDutySelection.ts';
@@ -9,15 +10,20 @@ import type {Feature,Obj} from './featureUtils.ts';
 const API='https://api.golemio.cz/v2/vehiclepositions';
 const EMPTY:CoreDecision={candidate:null,reason:'unverified',matchedTrips:0,activeVehicles:0};
 type Snapshot={key:string;decision:CoreDecision;checkedAt:number;error:string};
-export function useCoreDutyTracking(service:TrackedService|null,token:string){
+export function useCoreDutyTracking(service:TrackedService|null,token:string,local:Feature|null){
+ const latest=useRef({service,local});latest.current={service,local};
  const key=service?serviceKey(service)??'':'';
  const [snapshot,setSnapshot]=useState<Snapshot>({key:'',decision:EMPTY,checkedAt:0,error:''});
  useEffect(()=>{
   if(!key||!service?.verified||!token.trim())return;
-  let alive=true,working=false;const controller=new AbortController();
-  const refresh=async()=>{
+  let alive=true,working=false,lastAttempt=0;const controller=new AbortController();
+  const refresh=async(force=false)=>{
    if(!alive||working||document.hidden)return;
-   working=true;
+   const current=latest.current;
+   const localDecision=decideCoreDuty(current.local?[current.local]:[],current.service,Date.now());
+   const interval=corePollInterval(localDecision,current.service?.currentRoute??'');
+   if(!force&&Date.now()-lastAttempt<interval)return;
+   lastAttempt=Date.now();working=true;
    try{
     const url=new URL(API);
     url.searchParams.set('includeNotTracking','true');
@@ -34,9 +40,9 @@ export function useCoreDutyTracking(service:TrackedService|null,token:string){
      checkedAt:old.key===key?old.checkedAt:0,error:e instanceof Error?e.message:String(e)}));}
    finally{working=false;}
   };
-  void refresh();
-  const interval=window.setInterval(()=>void refresh(),60000);
-  const onVisible=()=>{if(!document.hidden)void refresh();};
+  void refresh(true);
+  const interval=window.setInterval(()=>void refresh(),8000);
+  const onVisible=()=>{if(!document.hidden)void refresh(true);};
   document.addEventListener('visibilitychange',onVisible);
   return()=>{alive=false;controller.abort();window.clearInterval(interval);document.removeEventListener('visibilitychange',onVisible);};
  // service's mutable current route/vehicle must NOT restart the global fetch.
