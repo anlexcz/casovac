@@ -39,10 +39,10 @@ async function write(value:RecorderSession|null):Promise<void>{
   const t=db.transaction(STORE,'readwrite');
   if(value)t.objectStore(STORE).put(value,KEY);else t.objectStore(STORE).delete(KEY);
   t.oncomplete=()=>{db.close();resolve();};
-  t.onerror=()=>{db.close();reject(t.error??new Error('Uložení záznamu selhalo.'));};
+  t.onerror=t.onabort=()=>{db.close();reject(t.error??new Error('Uložení záznamu selhalo.'));};
  });
 }
-function scrub(value:unknown):unknown{
+export function scrub(value:unknown):unknown{
  if(Array.isArray(value))return value.map(scrub);
  if(value&&typeof value==='object'){
   const clean:Record<string,unknown>={};
@@ -88,13 +88,14 @@ export function useRecorder(){
   return()=>{active=false;};
  },[]);
  const start=useCallback((line:string,order:string,includePhoneCoordinates:boolean,testScenario:'gps-off'|'gps-remote'|'gps-onboard'='gps-off')=>{
-  if(!ready||error)return;
+  if(!ready||ref.current)return;
+  setError('');
   const time=new Date().toISOString();lastGpsWrite.current=0;
   safeSave({schema:'casovac-diagnostics-v1',id:time+'-'+line+'-'+order,startedAt:time,endedAt:null,
    target:{line,order},options:{includePhoneCoordinates,pollMs:20000,testScenario},events:[],state:'recording',limits:{maxEvents:MAX}});
- },[ready,error,safeSave]);
+ },[ready,safeSave]);
  const stop=useCallback(()=>{const old=ref.current;if(old?.state==='recording')safeSave({...old,state:'stopped',endedAt:new Date().toISOString()});},[safeSave]);
- const discard=useCallback(()=>safeSave(null),[safeSave]);
+ const discard=useCallback(()=>{setError('');safeSave(null);},[safeSave]);
  const append=useCallback((kind:RecordEvent['kind'],data:unknown)=>{
   const old=ref.current;if(!old||old.state!=='recording')return;
   const current=Date.now(),events=[...old.events,{kind,receivedAt:new Date(current).toISOString(),receivedAtMs:current,data:scrub(data)}];
