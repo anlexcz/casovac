@@ -59,12 +59,13 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   autoTargetIndex===null?undefined:trip.stops[autoTargetIndex-1],
   autoPhysicalStopMap
  );
- const pinnedActive=!!pinnedAutoNeighbour&&pinnedStillActive;
+ const pinnedActive=neighbourSettings.mode!=='off'&&!!pinnedAutoNeighbour&&pinnedStillActive;
  const eligibleAuto=neighbourSettings.enabled&&neighbourSettings.mode!=='off'&&
   neighbourIndex===null&&autoNeighbourReady&&autoTargetIndex!==null&&
   sheetIndex===autoTargetIndex&&sheetStop!==null&&dismissedStop!==sheetKey&&
-  stopNeighbours.complete&&!!verifiedNeighbourData&&!repeatedOnly;
- const autoOpen=neighbourIndex===null&&dismissedStop!==sheetKey&&
+  stopNeighbours.complete&&!!verifiedNeighbourData&&
+  (neighbourSettings.mode==='all'||(verifiedNeighbourData.rows.length>0&&!repeatedOnly));
+ const autoOpen=neighbourSettings.mode!=='off'&&neighbourIndex===null&&dismissedStop!==sheetKey&&
   (pinnedActive||eligibleAuto);
  const sheetOpen=neighbourSettings.enabled&&!diagnostics&&!settings&&
   (neighbourIndex!==null||autoOpen);
@@ -191,7 +192,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     </div>
     <p className="trackingDetail">{dataState.detail}</p>
     {highlightedStop&&displayedIndex!==null?
-     <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={autoPlatformMarkers}
+     <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
       neighbourIndex={sheetOpen?sheetIndex:null} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
    stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
@@ -270,9 +271,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <label htmlFor="neighbourAuto">Automatické rozbalení</label>
     <select id="neighbourAuto" value={neighbourSettings.mode}
      onChange={e=>updateNeighbourSettings({mode:e.target.value as typeof neighbourSettings.mode})}>
-     <option value="off">Vypnuto, pouze ručně</option>
-     <option value="important">Jen významné zastávky</option>
-     <option value="all">Všechny ověřené sdílené nástupní hrany</option>
+     <option value="off">Vypnuto – pouze ručně</option>
+     <option value="important">Významné zastávky – nové setkání</option>
+     <option value="all">Všechny sdílené zastávky</option>
     </select>
     <label htmlFor="neighbourWindow">Časové okno</label>
     <select id="neighbourWindow" value={neighbourSettings.window}
