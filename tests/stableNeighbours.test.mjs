@@ -39,7 +39,7 @@ test('new trips insert by fixed scheduled time, not delay',()=>{
  assert.deepEqual(state.entries.map(e=>e.row.tripId),['b','a']);
 });
 
-test('one missing complete LIVE cycle retains last valid delay and identity',()=>{
+test('one missing partial LIVE cycle retains last valid delay and identity',()=>{
  let state=reconcileNeighbours(emptyStableNeighbours(),[row('a',34440,90)],1000,true,1000);
  state=reconcileNeighbours(state,[],61000,false,61000);
  assert.equal(state.entries[0].row.delay,90);
@@ -63,8 +63,10 @@ test('materially changed delay is applied immediately and refreshes evidence tim
 });
 test('cached deviation expires after three minutes without renewing it on failed polls',()=>{
  let state=reconcileNeighbours(emptyStableNeighbours(),[row('a',34440,90)],1000,true,1000);
- state=reconcileNeighbours(state,[],61000,true,61000);
+ state=reconcileNeighbours(state,[],61000,false,61000);
  state=reconcileNeighbours(state,[row('a',34440,null)],121000,true,121000);
+ assert.equal(state.entries[0].row.delay,90);
+ state=reconcileNeighbours(state,[row('a',34440,null)],181000,true,181000);
  assert.equal(state.entries[0].row.delay,90);
  state=reconcileNeighbours(state,[row('a',34440,null)],182000,true,182000);
  assert.equal(state.entries[0].row.delay,null);
