@@ -19,11 +19,11 @@ test('only exact platform and trip stop time results are eligible for rendering'
  assert.equal(neighbourResultMatchesStop(data('U123','10:13:00'),a),false);
  assert.equal(neighbourResultMatchesStop(null,a),false);
 });
-test('sticky predecessor is limited to a single stop session and reset on switching',()=>{
+test('retained partial snapshot is limited to a single stop session and reset on switching',()=>{
  const row={tripId:'T',line:'17',order:'5',vehicle:'9098',scheduled:'10:11:00',
   scheduledSeconds:36660,delay:60,relative:'before',predictedDifference:-60,previousId:'P',nextId:'N'};
  const old=reconcileNeighbours(emptyStableNeighbours(),[row],100,true,100);
- const retained=reconcileNeighbours(old,[],200,true,200);
+ const retained=reconcileNeighbours(old,[],200,false,200);
  assert.equal(retained.entries.length,1);
  const nextStopSession=emptyStableNeighbours();
  assert.equal(nextStopSession.entries.length,0);

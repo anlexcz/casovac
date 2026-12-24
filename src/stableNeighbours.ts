@@ -16,7 +16,7 @@ const samePlannedIdentity=(a:NeighbourRow,b:NeighbourRow)=>
  key(a)===key(b)&&a.line===b.line&&
  a.scheduledSeconds===b.scheduledSeconds&&a.relative===b.relative;
 const liveWithinRetention=(item:StableNeighbour,now:number)=>
- item.lastLiveAt!==null&&now-item.lastLiveAt<NEIGHBOUR_VISUAL_RETAIN_MS;
+ item.lastLiveAt!==null&&now-item.lastLiveAt<=NEIGHBOUR_VISUAL_RETAIN_MS;
 
 /** One missed/partial response must not reset a confirmed colour or vehicle.
  * A real LIVE change replaces the old delay immediately. Unknown new telemetry
@@ -35,7 +35,8 @@ export function reconcileNeighbours(
  // A verified block transition supersedes its arrival trip. Do not retain
  // that arrival as a phantom second vehicle on a temporary missed-cycle cache.
  const superseded=new Set(incoming.flatMap(row=>row.transition?[datedTripKey(row.transition.fromTripId,row.transition.fromServiceDate)]:[]));
- const entries=previous.entries.filter(entry=>!superseded.has(key(entry.row))).map(entry=>{
+ const entries=previous.entries.filter(entry=>!superseded.has(key(entry.row))&&
+  (byTrip.has(key(entry.row))||!complete||revision<=previous.lastCompleteRevision)).map(entry=>{
   const current=byTrip.get(key(entry.row));
   const missed=complete&&revision>previous.lastCompleteRevision;
   if(!current){
