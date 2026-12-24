@@ -37,6 +37,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const [terminalCandidates,setTerminalCandidates]=useState<unknown[]>([]);
  const [loading,setLoading]=useState(false);
  const [pollStartedAt,setPollStartedAt]=useState<number|null>(null);
+ const neighbourPulse=useRef<((tick:number)=>void)|null>(null);
  const peerRefresh=useRef<(()=>Promise<void>)|null>(null);
  const sharedStore=useRef(new LivePositionStore());
  const previousScanRef=useRef(0);
@@ -172,12 +173,12 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    }catch(e){if(alive&&!controller.signal.aborted){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
    finally{busy=false;if(alive)setLoading(false);}
   }
-  const scheduler=new LiveScheduler(async()=>{await refresh();if(alive)await peerRefresh.current?.();});
+  const scheduler=new LiveScheduler(async batch=>{await refresh();if(alive){neighbourPulse.current?.(batch.tick);await peerRefresh.current?.();}});
   scheduler.setDemand('ownVehicle',[{key:active[0],period:8,priority:0}]);
   scheduler.start();
   const reconnect=()=>{void scheduler.tick().catch(()=>{});};
   window.addEventListener('online',reconnect);
   return()=>{alive=false;scheduler.dispose();window.removeEventListener('online',reconnect);controller.abort();store.clear();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore:sharedStore.current,peerRefresh};
+ return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
 }
