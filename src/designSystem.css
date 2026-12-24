@@ -117,3 +117,12 @@ body, button, input, select, textarea { font-family: var(--font-ui); }
 #root .diagnosticStack .departureAudit,#root .diagnosticStack .stopAudit{border:0;border-top:1px solid var(--anlex-border);padding:10px 0;background:transparent}
 #root .diagnosticStack .row:has(>.status:only-child){justify-content:flex-end}
 #root .diagnosticStack pre{font-size:11px}
+
+/* CAS-12g — final static integration fixes. */
+#root .diagnosticStack>.panel{margin-bottom:0}
+#root .diagnosticStack .details small{margin-bottom:0;letter-spacing:0}
+#root .settingsModal .settingsToggle{margin:0}
+#root .settingsModal .settingsToggle input[type=checkbox]{padding:0}
+#root .settingsModal .settingsToggle input[type=radio]{width:20px;height:20px;flex:0 0 20px;margin:0;padding:0}
+#root .settingsModal .settingsHeading{top:-12px;background:#20252c}
+#root .apiMetricRow strong{min-width:0;max-width:55%;overflow-wrap:anywhere;flex-shrink:1}
