@@ -120,7 +120,7 @@ export function useAppController(){
  useEffect(()=>{if(rememberToken)save(TOKEN_KEY,token.trim());else save(TOKEN_KEY,'');},[rememberToken,token]);
 
 
- const {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore,peerRefresh}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
+ const {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore,peerRefresh,neighbourPulse}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
 
 
  const resolved=active?selectTrip(features,active[0],active[1],now,lastSeen?.vehicle):null;
@@ -376,7 +376,7 @@ export function useAppController(){
  const effectivePinnedAutoIndex=pinnedStillActive?pinnedAutoNeighbour!.index:null;
  const effectiveAutoNeighbourIndex=effectivePinnedAutoIndex??autoTarget?.index??autoPrefetchTarget?.index??null;
  // Manual inspection remains open until explicitly closed or the trip changes.
- const stopNeighbours=useStopNeighbours({
+ const stopNeighbours=useStopNeighbours({livePositionStore,neighbourPulse,
   enabled:neighbourSettings.enabled&&!!active,token:token.trim(),now,
   ownFeature:chosen,ownTripId:tripId,stops:trip.stops,rawTrip:trip.raw,knownFeatures:features,staticDate:planDate,currentIndex:displayedIndex,
   requestedIndex:neighbourIndex??effectiveAutoNeighbourIndex,settings:neighbourSettings,
