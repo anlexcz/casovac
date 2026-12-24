@@ -63,7 +63,14 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  async function copyAudit(){try{await navigator.clipboard.writeText(report());setCopyState('Zkopírováno – bez tokenu a GPS telefonu.');}catch{setCopyState('Prohlížeč nepovolil kopírování. Otevři textový výpis níže.');}}
 
  return <section className="diagnosticStack" aria-label="Provozní diagnostika">
+ <section className="panel" aria-label="Souhrn systému"><h2>Stav systému</h2><div className="details">
+ <div><small>SLEDOVANÝ VÝKON</small><strong>{active?.join('/')??'—'}</strong></div>
+ <div><small>STÁŘÍ MĚŘENÍ</small><strong>{remote.sourceAge===null?'Neznámé':remote.sourceAge+' s'}</strong></div>
+ <div><small>ZDROJ JŘ</small><strong>{trip.source||'—'}</strong></div>
+ <div><small>STAV PREDIKCE</small><strong>{remoteProgress.confidence}</strong></div>
+ </div>{error&&<p className="warn">{error}</p>}</section>
  <section className="panel" aria-label="Identita sledovaného výkonu">
+ <details><summary>Sledovaný výkon</summary>
   <h2>Kmenová identita výkonu</h2>
   <p className="hint">Kmenové pořadí se ukládá nezávisle na aktuální lince, tripu a evidenčním čísle. Změny aktuální linky se ověřují podle čerstvých dat celého kmenového výkonu; samotné číslo vozu není kritériem.</p>
   <div className="details">
@@ -85,8 +92,10 @@ export default function Diagnostics({trackedService,coreTracking,active,features
     coreTracking.decision.candidate.route+'/'+coreTracking.decision.candidate.order:'—'}</strong></div>
    {coreTracking.error&&<div><small>POSLEDNÍ CHYBA KONTROLY</small><strong>{coreTracking.error}</strong></div>}
   </div>
+ </details>
  </section>
  <section className="panel" aria-label="Diagnostika plánovaných rozestupů">
+ <details><summary>Plánované rozestupy</summary>
   <h2>Plánované rozestupy · block_id / LIVE</h2>
   <p className="hint">Pevný JŘ určuje, který výkon patří před a za. Skrytí před výjezdem nebo při pobytu na konečné není ztráta LIVE. Zastaralý poslední údaj není považovaný za nové měření.</p>
   <div className="details">
@@ -100,8 +109,10 @@ export default function Diagnostics({trackedService,coreTracking,active,features
      'Poloha zatím nebyla potvrzena'}</small>
    </div>)}
   </div>
+ </details>
  </section>
  <section className="panel" aria-label="Diagnostika okolních spojů">
+ <details><summary>Okolní spoje</summary>
   <div className="row">
    <h2>Okolní spoje · diagnostika Golemia</h2>
    <span className={'status '+(neighbourResponse&&!neighbourError?'good':'')}>
@@ -139,8 +150,10 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <details><summary>Historie požadavků a vyřazených spojů ({neighbourTrace.events.length})</summary>
    <pre>{JSON.stringify([...neighbourTrace.events].reverse(),null,2)}</pre>
   </details>
+ </details>
  </section>
  <section className="panel recorderPanel" aria-label="Záznam diagnostiky">
+ <details><summary>Záznam testovací jízdy</summary>
   <div className="row"><h2>Záznam testovací jízdy</h2><span className={'status '+(recorder.session?.state==='recording'?'good':'')}>{recorder.session?.state==='recording'?'Zaznamenávám':recorder.session?'Ukončeno':'Připraveno'}</span></div>
   <p className="hint">Ukládá každou odpověď Golemia pro sledované pořadí, včetně opakovaných identických hlášení, času požadavku a případných chyb. Interval 20 s. Zůstává pouze v tomto prohlížeči.</p>
   {recorder.session?<div className="details">
@@ -169,8 +182,10 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   </div>
   {recorder.error&&<p className="warn" role="alert">{recorder.error}</p>}
   {recorder.session&&<p className="hint">Export JSON neobsahuje API token. {recorder.session.options.includePhoneCoordinates?'Souřadnice telefonu jsou součástí exportu.':'Souřadnice telefonu nejsou součástí exportu.'} Po stažení lze soubor rovnou nahrát do chatu.</p>}
+ </details>
  </section>
  <section className="panel" aria-label="Diagnostika řetězení linek">
+ <details><summary>Řetězení linek</summary>
   <div className="row"><h2>Řetězení linek · živé tripy</h2>
    <span className={'status '+(chainDiagnostic&&!chainDiagnostic.error?'good':'')}>
     {chainDiagnostic?.loading?'Kontroluji':chainDiagnostic?.error?'Chyba':chainDiagnostic?.time?'Načteno':'Čekám'}
@@ -220,8 +235,10 @@ export default function Diagnostics({trackedService,coreTracking,active,features
      <pre>{JSON.stringify(chainDiagnostic,null,2)}</pre>
     </details>
    </>}
+ </details>
  </section>
  <section className="panel remotePanel" aria-label="Vzdálené sledování">
+ <details><summary>Poloha a predikce</summary>
   <div className="row"><h2>Sledování vozidla</h2><span className={'status '+(onboard?'good':'')}>{onboard?'GPS na palubě':'Vzdálený režim'}</span></div>
   <p className="hint">{onboard?'Telefon je spárovaný s tramvají.':'GPS telefonu není ověřená na palubě; řídí se údaji Golemia.'} {onboardDecision.reason}</p>
   <div className="details">
@@ -255,6 +272,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
    <div><small>ODHAD RYCHLOSTI</small><strong>{remote.estimatedSpeed===null?'—':remote.estimatedSpeed.toFixed(1)+' km/h'}</strong></div>
   </div>
   <p className="hint">{remoteProgress.reason}</p>
+ </details>
  </section>
  <div className="panel"><div className="row"><h2>Živá data {active?.join('/')??'—'}</h2><span className={'status '+(age!==null&&age<50?'good':'')}>{age===null?'Bez dat':age<50?'Online':'Zastaralá data'}</span></div>
  <p className="hint">Aktualizace: {lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ'):'—'} · stáří {age??'—'} s · obnova 20 s</p>
