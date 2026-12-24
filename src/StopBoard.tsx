@@ -95,11 +95,11 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     const dy=before.top-node.getBoundingClientRect().top;
     if(Math.abs(dy)<1)continue;
     motion.current.push(node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
-     {duration:280,easing:'cubic-bezier(.22,1,.36,1)'}));
+     {delay:120,duration:240,fill:'backwards',easing:'cubic-bezier(.22,1,.36,1)'}));
    }
 
    // Render a text-only snapshot of the departing stop OVER the fixed card.
-   // The new stop's text fades in beneath it; neither card nor its background
+   // The new stop waits until the departing text is invisible; neither card nor its background
    // moves or disappears, including during a colour/state change.
    card.querySelectorAll('.departingTextGhost').forEach(ghost=>ghost.remove());
    const ghost=document.createElement('div');
@@ -119,7 +119,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    const departing=ghost.animate([
     {opacity:1,transform:'translateY(0)'},
     {opacity:0,transform:'translateY(-12px)'}
-   ],{duration:200,easing:'ease-in'});
+   ],{duration:120,fill:'forwards',easing:'ease-in'});
    motion.current.push(departing);
    departing.onfinish=()=>ghost.remove();
    departing.oncancel=()=>ghost.remove();

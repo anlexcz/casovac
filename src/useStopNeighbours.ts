@@ -92,7 +92,7 @@ export function useStopNeighbours(args:{
 }){
  const {enabled:configured,token,now,ownFeature,ownTripId,stops,currentIndex,requestedIndex,settings,knownFeatures,staticDate}=args;
  const {livePositionStore,neighbourPulse}=args;
- const [warmTick,setWarmTick]=useState(0);
+ const warmupPulse=useRef<((tick:number)=>void)|null>(null);
  const panelActive=args.panelActive??false;
  const prefetchActive=args.prefetchActive??true;
  const enabled=configured&&(panelActive||prefetchActive);
@@ -213,7 +213,7 @@ export function useStopNeighbours(args:{
  useEffect(()=>{
   if(!enabled)return;
   const pulse=(tick:number)=>{
-   if(prefetchActive)setWarmTick(tick);
+   if(prefetchActive)warmupPulse.current?.(tick);
    if(Date.now()-lastRefresh.current>=interval)requestRefresh();
   };
   neighbourPulse.current=pulse;
@@ -330,8 +330,12 @@ export function useStopNeighbours(args:{
   if(!enabled||!prefetchActive||!token||!date||currentIndex===null||!stops.length)return;
   let alive=true;const controller=new AbortController();
   const generation=livePositionStore.captureGeneration();
+  let running=false;
+  const run=(warmTick:number)=>{
+  if(!alive||running)return;
   const upcoming=stops.slice(currentIndex+1,currentIndex+1+UPCOMING_STOP_COUNT).filter((s,i)=>!!s.id&&warmTick%(i===0?2:i<3?4:8)===0);
-  const timer=window.setTimeout(()=>{
+  if(!upcoming.length)return;
+  running=true;
    void (async()=>{
     const boards=await Promise.all(upcoming.map(async item=>{
      const cacheKey=boardId(date,item.id,item.arrival||item.departure||'');
@@ -353,7 +357,7 @@ export function useStopNeighbours(args:{
     const needed=lines.filter(line=>line!==ownLine&&
      (!vehicleCache.has(line)||Date.now()-vehicleCache.get(line)!.at>=VEHICLE_TTL)).slice(0,8);
     for(let i=0;i<needed.length&&alive;i+=3){
-     const batch=needed.slice(i,i+3);
+     const batch=needed.slice(i,i+3).filter(line=>!vehicleCache.has(line)||Date.now()-vehicleCache.get(line)!.at>=VEHICLE_TTL);
      await Promise.all(batch.map(async line=>{
       try{
        const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
@@ -365,11 +369,13 @@ export function useStopNeighbours(args:{
       }catch{/* Optional ahead-of-time LIVE does not block the timer. */}
      }));
     }
-   })();
-  },350);
-  return()=>{alive=false;controller.abort();window.clearTimeout(timer);};
+   })().catch(()=>{}).finally(()=>{running=false;});
+  };
+  warmupPulse.current=run;
+  const timer=window.setTimeout(()=>run(0),350);
+  return()=>{alive=false;controller.abort();window.clearTimeout(timer);if(warmupPulse.current===run)warmupPulse.current=null;};
  // A fresh minute updates the bounded LIVE subset; static boards stay cached.
- },[enabled,prefetchActive,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'',warmTick]);
+ },[enabled,prefetchActive,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'']);
 
  // Build ONE enrichment snapshot per platform/refresh rather than
  // progressively re-rendering after every route's individual API response.
@@ -388,7 +394,7 @@ export function useStopNeighbours(args:{
   .map(d=>d.route?.short_name??'').filter(Boolean)).size;
  const liveIncomplete=!token||allRouteCount>routes.length||(live.key===key&&live.failed)||(detail.key===key&&!!detail.failed);
  useEffect(()=>{
-  if(!enabled||!readyBoard){setLivePending(false);return;}
+  if(!enabled||!readyBoard||boardState.key!==key||boardState.cycle!==refreshCycle||boardState.loading){setLivePending(false);return;}
   if(!token){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:[],complete:true,failed:true});return;}
   if(!routes.length){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:knownFeatures,complete:true,failed:false});return;}
   let active=true;const controller=new AbortController();
@@ -425,9 +431,12 @@ export function useStopNeighbours(args:{
      const context={stopId:selectedStopId,stopName:stop?.name??'',
       tripId:ownTripId,endpoint:'/v2/vehiclepositions · routeShortName='+line};
      try{
+      const recent=vehicleCache.get(line);
+      if(manualCycle.current!==refreshCycle&&recent&&Date.now()-recent.at<(panelActive?interval:VEHICLE_TTL))return recent.features;
       const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
       url.searchParams.set('routeShortName',line);
       url.searchParams.set('limit','1000');
+      url.searchParams.set('includeNotTracking','true');
       const response=await golemioJson<unknown>(url.toString(),token,manualCycle.current===refreshCycle?0:panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualVehicles':'neighbourVehicles'});
       if(!active)return [] as Feature[];
       const fetched=collectFeatures(response);
@@ -460,7 +469,7 @@ export function useStopNeighbours(args:{
   })();
   return()=>{active=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[enabled,token,key,routeKey,refreshCycle,readyBoard]);
+ },[enabled,token,key,routeKey,refreshCycle,readyBoard,boardState.key,boardState.cycle,boardState.loading]);
 
  // Do not publish partial route enrichment: calculate from one completed
  // snapshot and prepare exact-trip geometry for both nearby scheduled rows

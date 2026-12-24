@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {clearNetworkAudit,downloadNetworkAudit,networkAuditReport,getNetworkAuditScenario,setNetworkAuditScenario,auditScenarios} from './networkAudit.ts';
-import {emptyMetrics,summarize,dashboardMetrics} from './networkAuditModel.ts';
+import {emptyMetrics,interactiveLatency,dashboardMetrics} from './networkAuditModel.ts';
 import type {NetworkAuditReport} from './networkAudit.ts';
 import {pragueDate} from './serviceClock.ts';
 
@@ -23,7 +23,7 @@ export default function ApiDashboard({cycleStats}:{cycleStats:{started:number;fi
   return()=>{alive=false;clearInterval(timer);};
  },[]);
  const today=report?.days.find(day=>day.day===pragueDate(Date.now()))??emptyMetrics();
- const recent=report?.total??summarize([]);
+ const recent=useMemo(()=>interactiveLatency(report?.events??[]),[report]);
  const daily=dashboardMetrics(today);
  const percent=(n:number|null)=>n===null?'—':n.toLocaleString('cs-CZ',{maximumFractionDigits:1})+' %';
  const filtered=useMemo(()=>(report?.events??[]).filter(event=>
@@ -80,8 +80,9 @@ export default function ApiDashboard({cycleStats}:{cycleStats:{started:number;fi
   <div className="apiMetricList">
    <div className="apiMetricRow"><span>Min / max</span><strong>{fmt(recent.minDurationMs)} / {fmt(recent.maxDurationMs)} ms</strong></div>
    <div className="apiMetricRow"><span>P50 / P99</span><strong>{fmt(recent.p50)} / {fmt(recent.p99)} ms</strong></div>
-   <div className="apiMetricRow"><span>Záznamy HTTP</span><strong>{fmt(recent.http)}</strong></div>
+   <div className="apiMetricRow"><span>Platná měření odezvy</span><strong>{fmt(recent.timed)}</strong></div>
   </div>
+  <p className="hint">Odezva nezahrnuje měření nad 60 s ani neplatné délky. Vyřazeno: {fmt(recent.excluded)}; bez měření: {fmt(recent.missing)}. Původní záznamy, počty HTTP a export zůstávají beze změny. Denní a skupinové souhrny používají nezkrácené hodnoty.</p>
   <h3>Denní spotřeba · posledních 7 zaznamenaných dní</h3>
   {lastWeek.length>0&&<div className="apiChart" aria-label="Denní HTTP pokusy, posledních sedm zaznamenaných dní">
    {lastWeek.map(day=><div key={day.day} className="apiBarRow"><span>{day.day.slice(5)}</span><div className="apiBarTrack"><span style={{width:100*day.http/maxDay+'%'}}/></div><b>{fmt(day.http)}</b></div>)}
