@@ -7,7 +7,7 @@ import type {PlatformMarker} from './autoPlatformLifecycle.ts';
 
 type Props={
  stops:Stop[];index:number|null;tripId:string;remaining:number|null;terminalWaiting:boolean;
- neighboursEnabled?:boolean;neighbourIndex?:number|null;neighbourContent?:ReactNode;
+ neighbourPlatformCode?:string;neighboursEnabled?:boolean;neighbourIndex?:number|null;neighbourContent?:ReactNode;
  connectionMarkers?:Record<number,PlatformMarker>;
  expanded:boolean;onExpand:()=>void;onOpenStop:(index:number)=>void;animate:boolean;neutralClock?:boolean;
  continuation:{line:string;order:string;stops:Stop[]}|null;
@@ -52,7 +52,7 @@ type Snapshot={
  trip:string;index:number;rects:Map<number,DOMRect>;
  previousName:string;previousTime:string;previousOffset:string;
 };
-export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighboursEnabled=true,neighbourIndex=null,neighbourContent}:Props){
+export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighboursEnabled=true,neighbourIndex=null,neighbourContent,neighbourPlatformCode}:Props){
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
@@ -65,6 +65,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  const end=expanded?allStops.length:Math.min(allStops.length,Math.max(currentIndex+7,neighbourIndex===null?0:board.offset+neighbourIndex+1));
  const shown=valid?allStops.slice(currentIndex+1,end):[];
  const clock=neutralClock?'clockUnknown':terminalWaiting?'clockTerminal':remaining===null?'clockUnknown':remaining>0?'clockEarly':'clockReady';
+ const platform=(i:number)=>neighbourIndex===i&&neighbourPlatformCode?<span className="sn-platform-badge">{neighbourPlatformCode}</span>:null;
  const marker=(kind:PlatformMarker|undefined)=>kind==='join'?
   <span className="stopLinkMark stopLinkMark-join" aria-label="Připojuje se jiná tramvajová linka"
    title="Zastávka, kde se připojuje další tramvajová linka">●</span>:null;
@@ -143,7 +144,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    role={neighboursEnabled?"button":undefined} tabIndex={neighboursEnabled?0:undefined} aria-expanded={neighboursEnabled?neighbourIndex===index:undefined} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(neutralClock?'nedostupný':signed(remaining))}
    onClick={neighboursEnabled?()=>onOpenStop(index!):undefined}
    onKeyDown={e=>{if(neighboursEnabled&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onOpenStop(index!);}}}>
-   <span className="activeStopName">{current.name}{marker(connectionMarkers[index!])}</span>
+   <span className="activeStopName">{current.name}{marker(connectionMarkers[index!])}{platform(index!)}</span>
    <span className="departureNumbers">
     <span className="liveOffset" aria-label="Časový rozdíl vůči jízdnímu řádu">{neutralClock?'—':signed(remaining)}</span>
     <time className="scheduledTime" aria-label="Čas podle jízdního řádu">{formatStopTime(current.departure||current.arrival)}</time>
@@ -162,7 +163,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
       </div>
      ):(
       <button type="button" className="upcomingButton" aria-expanded={neighbourIndex===localIndex} onClick={()=>onOpenStop(localIndex)} title={'Okolní spoje: '+stop.name}>
-       <span className="upcomingName">{stop.name}{marker(connectionMarkers[localIndex])}</span>
+       <span className="upcomingName">{stop.name}{marker(connectionMarkers[localIndex])}{platform(localIndex)}</span>
        <time className="upcomingTime">{formatStopTime(stop.departure||stop.arrival)}</time>
       </button>
      )}
