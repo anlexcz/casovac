@@ -117,6 +117,7 @@ export class GolemioCoordinator{
  }
  private remove(job:Job,subscriber:Subscriber,error:unknown){
   if(!job.subscribers.delete(subscriber))return;
+  recordNetworkEvent({source:subscriber.source,url:job.url,kind:'rejected',ttlMs:subscriber.ttlMs});
   subscriber.cleanup();subscriber.reject(error);this.dropIfEmpty(job);
   // A canceled high-priority subscriber must not leave a promoted low job.
   this.kick();
@@ -126,7 +127,7 @@ export class GolemioCoordinator{
   const subscribers=[...job.subscribers];job.subscribers.clear();
   for(const s of subscribers){
    s.cleanup();
-   if(s.deadline<=this.now())s.reject(new GolemioQueueError());
+   if(s.deadline<=this.now()){recordNetworkEvent({source:s.source,url:job.url,kind:'rejected',ttlMs:s.ttlMs});s.reject(new GolemioQueueError());}
    else if(error!==undefined)s.reject(error);
    else s.resolve(value);
   }
@@ -139,7 +140,7 @@ export class GolemioCoordinator{
  }
  request<T>(rawUrl:string,token:string,ttlMs:number,level:GolemioPriority='high',
   options:GolemioRequestOptions={}):Promise<T>{
-  if(options.signal?.aborted)return Promise.reject(abortError());
+  if(options.signal?.aborted){recordNetworkEvent({source:options.source??'golemioClient',url:rawUrl,kind:'rejected',ttlMs});return Promise.reject(abortError());}
   let url:string;
   try{url=canonicalUrl(rawUrl);}catch(error){return Promise.reject(error);}
   const key=JSON.stringify([token,url]),now=this.now(),source=options.source??'golemioClient';
@@ -218,17 +219,20 @@ export class GolemioCoordinator{
   void this.run(attempt);
  }
  private async run(attempt:Attempt){
-  const {job,controller}=attempt,started=this.now(),atMs=Date.now(),scenario=getNetworkAuditScenario(),signal=controller.signal;
+  const {job,controller}=attempt,scenario=getNetworkAuditScenario(),signal=controller.signal;
   const initiator=[...job.subscribers].sort((a,b)=>a.priority-b.priority)[0];
+  let started=0,atMs=0,httpStarted=false;
   let status:number|null=null,outcome:'success'|'error'|'aborted'='error',timeout=false,timer:Timer|undefined,abortListener:()=>void=()=>{};
   const interrupted=new Promise<never>((_,reject)=>{
    abortListener=()=>reject(timeout?new GolemioTimeoutError():abortError());
    signal.addEventListener('abort',abortListener,{once:true});
   });
-  timer=setTimeout(()=>{timeout=true;controller.abort();},this.attemptTimeoutMs);
   // The timeout covers response headers AND body. Race guarantees a stuck
   // fetch/mock cannot hold the queue even if it neglects AbortSignal.
   const read=async()=>{
+   if(signal.aborted)throw abortError();
+   httpStarted=true;started=this.now();atMs=Date.now();
+   timer=setTimeout(()=>{timeout=true;controller.abort();},this.attemptTimeoutMs);
    let response:Response;
    try{response=await this.fetcher(job.url,{headers:{'X-Access-Token':job.token},cache:'no-store',signal,redirect:'error'});}
    catch{if(signal.aborted)throw abortError();throw new GolemioTransportError();}
@@ -237,6 +241,7 @@ export class GolemioCoordinator{
    if(status===429){
     // Respect long server cooldowns; never clamp Retry-After downwards.
     this.cooldownUntil=Math.max(this.cooldownUntil,this.now()+Math.max(this.spacingMs,1000,retryAfter(response)??90000));
+    if(typeof window!=='undefined')try{window.localStorage.setItem('casovac:golemio:cooldown',String(Date.now()+this.cooldownSeconds()*1000));}catch{/* optional */}
     throw new GolemioLimitError(this.cooldownSeconds());
    }
    if(!response.ok)throw new GolemioHttpError(status,retryAfter(response));
@@ -245,8 +250,24 @@ export class GolemioCoordinator{
    catch(error){if(signal.aborted)throw abortError();if(error instanceof TypeError)throw new GolemioTransportError();throw error;}
    if(signal.aborted)throw abortError();return value;
   };
+  const coordinatedRead=async()=>{
+   if(typeof window==='undefined'||!navigator.locks)return read();
+   return navigator.locks.request('casovac:golemio:http',{signal},async()=>{
+    let next=0,cooldown=0;
+    try{next=Number(window.localStorage.getItem('casovac:golemio:next'))||0;cooldown=Number(window.localStorage.getItem('casovac:golemio:cooldown'))||0;}catch{/* optional */}
+    if(cooldown>Date.now()){
+     this.cooldownUntil=Math.max(this.cooldownUntil,this.now()+cooldown-Date.now());
+     this.log(job,'rejected',{status:429});throw new GolemioLimitError(this.cooldownSeconds());
+    }
+    const wait=Math.min(this.spacingMs,Math.max(0,next-Date.now()));
+    if(wait)await new Promise<void>(resolve=>setTimeout(resolve,wait));
+    if(signal.aborted)throw abortError();
+    try{window.localStorage.setItem('casovac:golemio:next',String(Date.now()+this.spacingMs));}catch{/* optional */}
+    return Promise.race([read(),interrupted]);
+   });
+  };
   try{
-   const value=await Promise.race([read(),interrupted]);
+   const value=await Promise.race([coordinatedRead(),interrupted]);
    outcome='success';
    this.expire();
    if(signal.aborted||!job.subscribers.size||this.jobs.get(job.key)!==job)return;
@@ -276,7 +297,7 @@ export class GolemioCoordinator{
    if(timer!==undefined)clearTimeout(timer);
    signal.removeEventListener('abort',abortListener);
    if(status!==null&&(status<200||status>=300)&&!signal.aborted)controller.abort();
-   recordNetworkEvent({source:initiator?.source??'golemioClient',url:job.url,kind:'http',status,outcome,atMs,scenario,
+   if(httpStarted)recordNetworkEvent({source:initiator?.source??'golemioClient',url:job.url,kind:'http',status,outcome,atMs,scenario,
     durationMs:this.now()-started,ttlMs:initiator?.ttlMs});
    if(this.active===attempt)this.active=null;
    this.kick();
