@@ -50,7 +50,7 @@ function signed(remaining:number|null){
 }
 type Snapshot={
  trip:string;index:number;rects:Map<number,DOMRect>;
- previousName:string;previousTime:string;previousOffset:string;
+ previousName:string;previousTime:string;previousOffset:string;background:string;color:string;
 };
 export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighboursEnabled=true,neighbourIndex=null,neighbourContent,neighbourPlatformCode}:Props){
  const stack=useRef<HTMLDivElement|null>(null);
@@ -85,17 +85,20 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    const n=Number(node.dataset.stopIndex);
    if(Number.isInteger(n)){const rect=node.getBoundingClientRect();const transform=getComputedStyle(node).transform;const dy=transform==='none'?0:new DOMMatrixReadOnly(transform).m42;rects.set(n,new DOMRect(rect.x,rect.y-dy,rect.width,rect.height));}
   }
+  const cardStyle=getComputedStyle(card);
+  const background=cardStyle.backgroundColor,color=cardStyle.color;
   const sequential=old!==null&&old.trip===tripId&&currentIndex>old.index;
   const reduced=typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(sequential&&animate&&!reduced&&typeof Element.prototype.animate==='function'){
+   const incoming:Animation[]=[];
    // The lower rows slide into their new positions; never move the anchor card.
    for(const node of nodes){
     const n=Number(node.dataset.stopIndex),before=old.rects.get(n);
     if(!before)continue;
     const dy=before.top-node.getBoundingClientRect().top;
     if(Math.abs(dy)<1)continue;
-    motion.current.push(node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
-     {delay:120,duration:240,fill:'backwards',easing:'cubic-bezier(.22,1,.36,1)'}));
+    incoming.push(node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
+     {duration:240,fill:'backwards',easing:'cubic-bezier(.22,1,.36,1)'}));
    }
 
    // Render a text-only snapshot of the departing stop OVER the fixed card.
@@ -121,24 +124,33 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     {opacity:0,transform:'translateY(-12px)'}
    ],{duration:120,fill:'forwards',easing:'ease-in'});
    motion.current.push(departing);
-   departing.onfinish=()=>ghost.remove();
+   const hold=card.animate([{backgroundColor:old.background,color:old.color},{backgroundColor:old.background,color:old.color}],{duration:120,fill:'both'});
+   hold.pause();hold.currentTime=0;
+   motion.current.push(hold);
    departing.oncancel=()=>ghost.remove();
    for(const element of Array.from(card.children)){
     if(element===ghost)continue;
-    motion.current.push((element as HTMLElement).animate([
+    incoming.push((element as HTMLElement).animate([
      {opacity:0,transform:'translateY(12px)'},
      {opacity:1,transform:'translateY(0)'}
-    ],{duration:280,easing:'cubic-bezier(.22,1,.36,1)'}));
+    ],{duration:240,fill:'backwards',easing:'cubic-bezier(.22,1,.36,1)'}));
    }
+   for(const animation of incoming){animation.pause();animation.currentTime=0;}
+   motion.current.push(...incoming);
+   departing.onfinish=()=>{
+    ghost.remove();
+    hold.cancel();
+    for(const animation of incoming)if(animation.playState==='paused')animation.play();
+   };
   }
   previous.current=!valid||!current?null:{
    trip:tripId,index:currentIndex,rects,previousName:current.name,
    previousTime:formatStopTime(current.departure||current.arrival),
-   previousOffset:neutralClock?'—':signed(remaining)
+   previousOffset:neutralClock?'—':signed(remaining),background,color
   };
  },[currentIndex,tripId,stops,expanded,animate,terminalWaiting,neighbourIndex]);
  useLayoutEffect(()=>()=>{motion.current.forEach(a=>a.cancel());motion.current=[];},[]);
- useLayoutEffect(()=>{if(previous.current)previous.current.previousOffset=neutralClock?'—':signed(remaining);},[remaining,neutralClock]);
+ useLayoutEffect(()=>{if(previous.current){previous.current.previousOffset=neutralClock?'—':signed(remaining);if(activeCard.current&&!motion.current.some(a=>a.playState==='running'||a.playState==='paused')){const style=getComputedStyle(activeCard.current);previous.current.background=style.backgroundColor;previous.current.color=style.color;}}},[remaining,neutralClock,clock]);
  if(!current)return null;
  return <div className="boardStack mainStopBoard" ref={stack} role="group" aria-label="Zastávkový jízdní řád">
   <div ref={activeCard} className={'activeDeparture '+clock+(neighboursEnabled?' sb-current-interactive':'')}
