@@ -234,14 +234,15 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setSettings(false);}}>
    <div className="modal settingsModal" role="dialog" aria-modal="true" aria-label="Nastavení">
     <div className="row"><h2>Nastavení</h2><button className="iconButton" onClick={()=>setSettings(false)} aria-label="Zavřít">✕</button></div>
-    <label htmlFor="token">GOLEMIO API KLÍČ</label>
-    <div className="search"><input id="token" type={tokenVisible?'text':'password'} value={token} onChange={e=>setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="X-Access-Token"/><button onClick={()=>setTokenVisible(v=>!v)}>{tokenVisible?'Skrýt':'Ukázat'}</button></div>
-    <label className="rememberOption"><input type="checkbox" checked={rememberToken} onChange={e=>setRememberToken(e.target.checked)}/><span>Zapamatovat klíč v tomto prohlížeči</span></label>
-    <p className="hint">Při zapamatování se token uloží nešifrovaně v localStorage tohoto prohlížeče. Neukládá se na GitHub ani do URL; čtou ho však skripty stránky a může být dostupný rozšířením.</p>
-    <div className="settingsSectionHeading">Zobrazení</div>
+    <section className="settingsGroup" aria-label="Vzhled a zobrazení"><h3 className="settingsSectionHeading">Vzhled a zobrazení</h3>
     <label className="rememberOption"><input type="checkbox" checked={showHeadways} onChange={e=>setShowHeadways(e.target.checked)}/><span>Zobrazovat rozestupy spojů</span></label>
     <p className="hint">Malé údaje ↑ předchozí a ↓ následující spoj. Pouze při spolehlivých živých datech a na společné části trasy. Nastavení se ukládá v tomto prohlížeči.</p>
-    <div className="settingsSectionHeading">Okolní spoje na stejné nástupní hraně</div>
+    <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.colourOrder}
+     onChange={e=>updateNeighbourSettings({colourOrder:e.target.checked})}/>
+     <span>Barevně hodnotit pravděpodobné pořadí</span></label>
+    <p className="hint">Okolní spoje v rozmezí ±2 minut od očekávaného příjezdu, na stejné nástupní hraně. Řazení podle očekávaného času průjezdu.</p>
+    </section>
+    <section className="settingsGroup" aria-label="Sledování"><h3 className="settingsSectionHeading">Sledování</h3>
     <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.enabled}
      onChange={e=>updateNeighbourSettings({enabled:e.target.checked})}/>
      <span>Zobrazovat okolní spoje u zastávek</span></label>
@@ -252,15 +253,21 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
      <option value="important">Významné zastávky – nové setkání</option>
      <option value="all">Všechny sdílené zastávky</option>
     </select>
-    <div className="settingsSectionHeading">Vyhodnocení pořadí dle aktuální odchylky</div>
-    <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.colourOrder}
-     onChange={e=>updateNeighbourSettings({colourOrder:e.target.checked})}/>
-     <span>Barevně hodnotit pravděpodobné pořadí</span></label>
-    <p className="hint">Okolní spoje v rozmezí ±2 minut od očekávaného příjezdu, na stejné nástupní hraně. Řazení podle očekávaného času průjezdu.</p>
-    <div className="settingsSectionHeading">Pokročilé</div>
+    </section>
+    <section className="settingsGroup" aria-label="Data a úložiště"><h3 className="settingsSectionHeading">Data a úložiště</h3>
+    <label htmlFor="token">GOLEMIO API KLÍČ</label>
+    <div className="search"><input id="token" type={tokenVisible?'text':'password'} value={token} onChange={e=>setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="X-Access-Token"/><button onClick={()=>setTokenVisible(v=>!v)}>{tokenVisible?'Skrýt':'Ukázat'}</button></div>
+    <label className="rememberOption"><input type="checkbox" checked={rememberToken} onChange={e=>setRememberToken(e.target.checked)}/><span>Zapamatovat klíč v tomto prohlížeči</span></label>
+    <p className="hint">Při zapamatování se token uloží nešifrovaně v localStorage tohoto prohlížeče. Neukládá se na GitHub ani do URL; čtou ho však skripty stránky a může být dostupný rozšířením.</p>
+    <button className="quiet full" disabled={!token} onClick={forget}>Zapomenout API klíč</button>
+    </section>
+    <section className="settingsGroup" aria-label="Pokročilé"><h3 className="settingsSectionHeading">Pokročilé</h3>
     <label className="rememberOption"><input type="checkbox" checked={debugEnabled} onChange={e=>setDebugEnabled(e.target.checked)}/><span>Debug režim</span></label>
     <p className="hint">Zobrazí Diagnostiku a RAWDEBUG v menu. Evidence API probíhá nezávisle na tomto nastavení.</p>
-    <button className="quiet full" disabled={!token} onClick={forget}>Zapomenout API klíč</button>
+    </section>
+    <section className="settingsGroup" aria-label="O aplikaci"><h3 className="settingsSectionHeading">O aplikaci</h3>
+    <p className="hint">Časovač · sledování spojů PID. Jízdní řády GTFS a provozní údaje Golemio.</p>
+    </section>
     <button className="primary full" onClick={()=>setSettings(false)}>Hotovo</button>
    </div>
   </div>}
