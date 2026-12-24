@@ -13,7 +13,7 @@ import {onlyPreviouslySharedPeers} from './autoNeighbourNovelty.ts';
 import ApiDashboard from './ApiDashboard.tsx';
 
 type Props=ReturnType<typeof useAppController>;
-export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPlatformMarkers,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
+export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
  const [dismissedStop,setDismissedStop]=useState('');
  const [menuOpen,setMenuOpen]=useState(false);
  useEffect(()=>{if(!menuOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenuOpen(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[menuOpen]);
@@ -59,12 +59,13 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   autoTargetIndex===null?undefined:trip.stops[autoTargetIndex-1],
   autoPhysicalStopMap
  );
- const pinnedActive=!!pinnedAutoNeighbour&&pinnedStillActive;
+ const pinnedActive=neighbourSettings.mode!=='off'&&!!pinnedAutoNeighbour&&pinnedStillActive;
  const eligibleAuto=neighbourSettings.enabled&&neighbourSettings.mode!=='off'&&
   neighbourIndex===null&&autoNeighbourReady&&autoTargetIndex!==null&&
   sheetIndex===autoTargetIndex&&sheetStop!==null&&dismissedStop!==sheetKey&&
-  stopNeighbours.complete&&!!verifiedNeighbourData&&!repeatedOnly;
- const autoOpen=neighbourIndex===null&&dismissedStop!==sheetKey&&
+  stopNeighbours.complete&&!!verifiedNeighbourData&&
+  (neighbourSettings.mode==='all'||(verifiedNeighbourData.rows.length>0&&!repeatedOnly));
+ const autoOpen=neighbourSettings.mode!=='off'&&neighbourIndex===null&&dismissedStop!==sheetKey&&
   (pinnedActive||eligibleAuto);
  const sheetOpen=neighbourSettings.enabled&&!diagnostics&&!settings&&
   (neighbourIndex!==null||autoOpen);
@@ -191,7 +192,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     </div>
     <p className="trackingDetail">{dataState.detail}</p>
     {highlightedStop&&displayedIndex!==null?
-     <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={autoPlatformMarkers}
+     <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
       neighbourIndex={sheetOpen?sheetIndex:null} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
    stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
@@ -270,9 +271,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <label htmlFor="neighbourAuto">Automatické rozbalení</label>
     <select id="neighbourAuto" value={neighbourSettings.mode}
      onChange={e=>updateNeighbourSettings({mode:e.target.value as typeof neighbourSettings.mode})}>
-     <option value="off">Vypnuto, pouze ručně</option>
-     <option value="important">Jen významné zastávky</option>
-     <option value="all">Všechny ověřené sdílené nástupní hrany</option>
+     <option value="off">Vypnuto – pouze ručně</option>
+     <option value="important">Významné zastávky – nové setkání</option>
+     <option value="all">Všechny sdílené zastávky</option>
     </select>
     <label htmlFor="neighbourWindow">Časové okno</label>
     <select id="neighbourWindow" value={neighbourSettings.window}

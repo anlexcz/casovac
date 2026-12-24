@@ -46,12 +46,14 @@ test('shape-confirmed tram confluence opens even without a nearby scheduled peer
  const target=pick({entries:[[3,'P/C','tram-branch-confirmed',[]]]});
  assert.deepEqual(target,{index:2,physicalId:'P/C',kind:'tram-branch-confirmed'});
 });
-test('directional line set is important while ordinary shared-line stop needs all mode',()=>{
+test('both automatic modes consider shared platforms; off never selects a target',()=>{
  const joining=pick({entries:[[3,'P/C','tram-route-set',[]]]});
  assert.equal(joining?.kind,'tram-route-set');
  const ordinary=[[3,'P/C','shared-platform',[]]];
- assert.equal(pick({entries:ordinary}),null);
- assert.equal(pick({entries:ordinary,mode:'important'}),null);
+ assert.equal(pick({entries:ordinary})?.index,2);
+ assert.equal(pick({entries:ordinary,mode:'important'})?.index,2);
+ assert.equal(pick({entries:ordinary,mode:'off'}),null);
+ assert.equal(pick({entries:ordinary,mode:'off',prefetchOnly:true}),null);
  assert.equal(pick({entries:ordinary,mode:'all'})?.index,2);
 });
 test('a branch candidate alone never triggers automatic opening before geometry verification',()=>{
