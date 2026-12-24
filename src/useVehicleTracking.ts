@@ -1,7 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import type {Dispatch,MutableRefObject,SetStateAction} from 'react';
 import {golemioJson} from './golemioClient';
-import {OWN_VEHICLE_POLL_MS,OWN_VEHICLE_RETAIN_MS} from './pollingCadence.ts';
+import {OWN_VEHICLE_RETAIN_MS} from './pollingCadence.ts';
+import {LiveScheduler} from './liveScheduler.ts';
+import {LivePositionStore} from './livePositionStore.ts';
 import {filterCoreFeatures} from './coreDutySelection.ts';
 import type {TrackedService} from './trackedService.ts';
 import {selectTrip,stateOf} from './tripSelection';
@@ -35,6 +37,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const [terminalCandidates,setTerminalCandidates]=useState<unknown[]>([]);
  const [loading,setLoading]=useState(false);
  const [pollStartedAt,setPollStartedAt]=useState<number|null>(null);
+ const sharedStore=useRef(new LivePositionStore());
  const previousScanRef=useRef(0);
  const lastUsefulRef=useRef<{key:string;features:Feature[];at:number}|null>(null);
  const requestRef=useRef(0);
@@ -43,7 +46,10 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const recordApiRef=useRef(recorder.api);recordApiRef.current=recorder.api;
  const recordErrorRef=useRef(recorder.apiError);recordErrorRef.current=recorder.apiError;
  useEffect(()=>{
-  if(!active||!token.trim())return;
+  if(!active||!token.trim()){sharedStore.current.clear();return;}
+  const store=sharedStore.current;
+  const storeGeneration=store.reset(JSON.stringify([token.trim(),active[0],active[1]]));
+  lastUsefulRef.current=null;previousScanRef.current=0;
   const controller=new AbortController();let alive=true;let busy=false;
   const generation=++requestRef.current;
   async function refresh(){
@@ -52,11 +58,12 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    try{
     const url=new URL(API);url.searchParams.set('routeShortName',active![0]);url.searchParams.set('limit','1000');
     url.searchParams.set('includeNotTracking','true');
-    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),12000,'high',{signal:controller.signal,source:'ownVehicle'});
+    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),8000,'high',{signal:controller.signal,source:'ownVehicle'});
     if(!alive||controller.signal.aborted)return;
     if(!data||typeof data!=='object'||!Array.isArray((data as Obj).features))throw Error('Neplatná odpověď živých poloh');
     if(alive&&generation===requestRef.current){
      const standard=(data as {features:Feature[]}).features;
+     store.ingest(storeGeneration,standard);
      let fetched=filterCoreFeatures(standard,trackedService);
      // A successful HTTP response may omit this particular service for one
      // cycle. Preserve the previously identified vehicle for three attempts,
@@ -164,10 +171,12 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    }catch(e){if(alive&&!controller.signal.aborted){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
    finally{busy=false;if(alive)setLoading(false);}
   }
-  void refresh();const timer=setInterval(()=>void refresh(),OWN_VEHICLE_POLL_MS);
-  const reconnect=()=>void refresh();
+  const scheduler=new LiveScheduler(async()=>{await refresh();});
+  scheduler.setDemand('ownVehicle',[{key:active[0],period:8,priority:0}]);
+  scheduler.start();
+  const reconnect=()=>{void scheduler.tick().catch(()=>{});};
   window.addEventListener('online',reconnect);
-  return()=>{alive=false;clearInterval(timer);window.removeEventListener('online',reconnect);controller.abort();};
+  return()=>{alive=false;scheduler.dispose();window.removeEventListener('online',reconnect);controller.abort();store.clear();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt};
+ return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore:sharedStore.current};
 }
