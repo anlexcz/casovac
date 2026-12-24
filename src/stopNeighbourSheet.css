@@ -83,3 +83,5 @@ button.sn-sheet-refresh:disabled{cursor:default}
 .mainStopBoard .sn-legend summary{display:flex;align-items:center;justify-content:flex-end;min-height:32px;padding:0 8px;list-style:none;font-size:16px}
 .mainStopBoard .sn-legend summary::-webkit-details-marker{display:none}
 .mainStopBoard .sn-legend small{display:block;padding:0 8px 8px;line-height:1.4}
+
+.mainStopBoard .sn-sheet{position:relative}.mainStopBoard .sn-sheet-timer{left:0;right:0}
