@@ -26,10 +26,9 @@
 .neighbourSettingsGrid input{width:100%;box-sizing:border-box}
 @media(max-width:370px){.sn-row{gap:4px;grid-template-columns:16px minmax(44px,auto) minmax(30px,1fr) 57px 42px}.sn-badge{padding:2px 4px}.sn-panel{padding-left:5px;padding-right:5px}}
 
-/* Only new rows animate. Existing keyed rows update their values in place. */
-.sn-rows>.sn-row:not(.sn-own){animation:sn-appear 220ms ease-out both}
-@keyframes sn-appear{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
-@media(prefers-reduced-motion:reduce){.sn-rows>.sn-row:not(.sn-own){animation:none}}
+/* Keyed row motion is controlled by the layout effect. */
+.sn-exit-ghost{position:absolute;left:0;right:0;pointer-events:none;z-index:2;box-sizing:border-box}
+@media(prefers-reduced-motion:reduce){.sn-exit-ghost{display:none}}
 
 /* Shared orderColour for the FIRST glance (arrow) and delay. */
 .sn-arrow.sn-tone-good{color:#4dd094!important}
