@@ -3,6 +3,7 @@ import AppView from './AppView';
 import {useAppController} from './useAppController';
 import './style.css';
 import './typography.css';
+import './mainScreen.css';
 
 function App(){
  const controller=useAppController();
