@@ -11,6 +11,7 @@ import type {useStopNeighbours} from './useStopNeighbours';
 import type {PeerPositionStatus} from './usePlannedPeerPositions.ts';
 import type {DutyPhase} from './trackedDuty.ts';
 import type {PeerLiveResolution} from './peerLiveResolve.ts';
+import {observationQuality} from './telemetry.ts';
 import {useMemo,useState} from 'react';
 import {useNeighbourDiagnostics,downloadNeighbourDiagnostics} from './neighbourDiagnostics';
 import {auditStopIds,stopAuditReport} from './stopAudit';
@@ -62,13 +63,28 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  const report=()=>stopAuditReport(stopAudit,trip.tripId)+'\n'+stops.map(s=>s.sequence+' | '+s.name+' | '+(s.id||'(bez ID)')).join('\n');
  async function copyAudit(){try{await navigator.clipboard.writeText(report());setCopyState('Zkopírováno – bez tokenu a GPS telefonu.');}catch{setCopyState('Prohlížeč nepovolil kopírování. Otevři textový výpis níže.');}}
 
+ const quality=observationQuality(remote.sourceTimestamp,Date.now());
+ const qualityLabel={fresh:'Čerstvé měření', 'last-known':'Poslední známé měření',expired:'Zastaralé měření',unknown:'Neznámý čas měření'}[quality];
+ const health=[
+  {label:'Golemio',state:error?'Chyba požadavku':!active?'Nesleduje se':lastFetch===null?'Čeká na odpověď':age!==null&&age<=60?'Nedávná odpověď':'Starší odpověď',tone:error?'bad':active&&age!==null&&age<=60?'good':''},
+  {label:'Telemetrie',state:!active?'Nesleduje se':qualityLabel,tone:active&&quality==='fresh'?'good':active&&quality==='expired'?'bad':''},
+  {label:'Jízdní řád',state:trip.error?'Chyba JŘ':trip.loading?'Načítám':stops.length?(trip.source||'Načteno'):'Není načten',tone:trip.error?'bad':stops.length&&!trip.loading?'good':''},
+  {label:'GPS telefonu',state:!gpsWanted?'Vypnuta':gpsError?'Chyba GPS':!gps?'Čeká na polohu':onboard?'Spárována s vozem':'Bez ověřeného párování',tone:gpsWanted&&gpsError?'bad':gpsWanted&&onboard?'good':''},
+  {label:'Identita výkonu',state:trackedService?.verified?'Ověřena':active?'Čeká na ověření':'Nesleduje se',tone:trackedService?.verified?'good':''},
+  {label:'Okolní spoje',state:!neighbourGate.enabled?'Vypnuty':!neighbourGate.hasPlatform?'Bez vybrané hrany':'Hrana identifikována',tone:''}
+ ];
  return <section className="diagnosticStack" aria-label="Provozní diagnostika">
- <section className="panel" aria-label="Souhrn systému"><h2>Stav systému</h2><div className="details">
- <div><small>SLEDOVANÝ VÝKON</small><strong>{active?.join('/')??'—'}</strong></div>
- <div><small>STÁŘÍ MĚŘENÍ</small><strong>{remote.sourceAge===null?'Neznámé':remote.sourceAge+' s'}</strong></div>
- <div><small>ZDROJ JŘ</small><strong>{trip.source||'—'}</strong></div>
- <div><small>STAV PREDIKCE</small><strong>{remoteProgress.confidence}</strong></div>
- </div>{error&&<p className="warn">{error}</p>}</section>
+ <section className="panel" aria-label="Souhrn systému"><h2>Stav systému</h2>
+ <div className="apiKpis">
+ <div><small>Sledovaný výkon</small><strong>{active?.join('/')??'—'}</strong></div>
+ <div><small>Vozidlo</small><strong>{value(path(chosen,'properties.trip.vehicle_registration_number'))}</strong></div>
+ <div><small>Stáří měření</small><strong>{remote.sourceAge===null?'—':remote.sourceAge+' s'}</strong></div>
+ <div><small>Poslední odpověď</small><strong>{lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'—'}</strong></div>
+ </div>
+ <div className="details">{health.map(item=><div key={item.label}><small>{item.label}</small><strong><span className={'status '+item.tone}>{item.state}</span></strong></div>)}</div>
+ <p className="hint">Stav odpovědi API není potvrzením čerstvosti měření. Predikce: {remoteProgress.confidence}. Provozní den: {trip.serviceDate||'Neověřen'}.</p>
+ {error&&<p className="warn">{error}</p>}{trip.error&&<p className="warn">{trip.error}</p>}{gpsWanted&&gpsError&&<p className="warn">{gpsError}</p>}
+ </section>
  <section className="panel" aria-label="Identita sledovaného výkonu">
  <details><summary>Sledovaný výkon</summary>
   <h2>Kmenová identita výkonu</h2>
