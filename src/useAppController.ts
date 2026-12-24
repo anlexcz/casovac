@@ -31,6 +31,7 @@ import {usePlannedPeerPositions} from './usePlannedPeerPositions.ts';
 import {resolvePlannedLiveHeadways} from './plannedLiveHeadways.ts';
 import {useStopNeighbours} from './useStopNeighbours';
 import {useAutoPlatformPlan} from './useAutoPlatformPlan.ts';
+import {onlyPreviouslySharedPeers} from './autoNeighbourNovelty.ts';
 import {pickAutoPlatform,confirmedBeyondStop,platformMarkers} from './autoPlatformLifecycle.ts';
 import {DEFAULT_NEIGHBOUR_SETTINGS} from './stopNeighbours';
 import type {NeighbourSettings} from './stopNeighbours';
@@ -347,9 +348,12 @@ export function useAppController(){
  // Inspecting a manually selected timetable stop must never masquerade as
  // real tram progress and trigger an unrelated automatic panel.
  const autoTravelIndex=manual===null&&!selectedTrip?displayedIndex:null;
+ const autoScope=planDate+'|'+tripId;
+ const [skippedAuto,setSkippedAuto]=useState<{scope:string;indices:Set<number>}>({scope:'',indices:new Set()});
+ const excludedIndices=neighbourSettings.mode==='important'&&skippedAuto.scope===autoScope?skippedAuto.indices:undefined;
  const autoTarget=autoPlan.ready&&freshFeature(chosen,now)&&!error?pickAutoPlatform({
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
-  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,
+  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,excludedIndices,
   remainingToCurrent:autoTravelIndex===null?null:remainingTo(autoTravelIndex),
   remainingToTarget:remainingTo,leadSeconds:30
  }):null;
@@ -379,6 +383,16 @@ export function useAppController(){
   panelActive:!settings&&!diagnostics&&(neighbourIndex!==null||effectivePinnedAutoIndex!==null),
   prefetchActive:neighbourSettings.mode!=='off'&&!settings&&!diagnostics&&autoTravelIndex!==null&&(autoTarget!==null||autoPrefetchTarget!==null)
  });
+ useEffect(()=>{
+  const index=effectiveAutoNeighbourIndex,result=stopNeighbours.result;
+  if(neighbourSettings.mode!=='important'||neighbourIndex!==null||effectivePinnedAutoIndex!==null||index===null||!result||!stopNeighbours.complete||stopNeighbours.loading||stopNeighbours.error||stopNeighbours.liveIncomplete)return;
+  if(result.stopId!==stopNeighbours.gate.selectedStopId)return;
+  if(result.rows.length&&!onlyPreviouslySharedPeers(result,trip.stops[index-1],autoPlan.stopMap))return;
+  setSkippedAuto(old=>{
+   if(old.scope===autoScope&&old.indices.has(index))return old;
+   return {scope:autoScope,indices:new Set([...(old.scope===autoScope?old.indices:[]),index])};
+  });
+ },[autoScope,effectiveAutoNeighbourIndex,effectivePinnedAutoIndex,neighbourIndex,neighbourSettings.mode,stopNeighbours.result,stopNeighbours.complete,stopNeighbours.loading,stopNeighbours.error,stopNeighbours.liveIncomplete,stopNeighbours.gate.selectedStopId,trip.stops,autoPlan.stopMap]);
  const highlightedStop=displayedIndex!==null?trip.stops[displayedIndex]:undefined;
  const highlightedTime=highlightedStop?.departure||highlightedStop?.arrival||'';
  // Always calculate from the very same stop we display, including retained
