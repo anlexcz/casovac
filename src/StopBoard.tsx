@@ -7,7 +7,7 @@ import type {PlatformMarker} from './autoPlatformLifecycle.ts';
 
 type Props={
  stops:Stop[];index:number|null;tripId:string;remaining:number|null;terminalWaiting:boolean;
- neighbourIndex?:number|null;neighbourContent?:ReactNode;
+ neighboursEnabled?:boolean;neighbourIndex?:number|null;neighbourContent?:ReactNode;
  connectionMarkers?:Record<number,PlatformMarker>;
  expanded:boolean;onExpand:()=>void;onOpenStop:(index:number)=>void;animate:boolean;neutralClock?:boolean;
  continuation:{line:string;order:string;stops:Stop[]}|null;
@@ -20,6 +20,8 @@ function InlineNeighbour({open,children}:{open:boolean;children?:ReactNode}){
  const [retained,setRetained]=useState(open);
  const [visible,setVisible]=useState(false);
  const last=useRef<ReactNode>(null);
+ const region=useRef<HTMLDivElement|null>(null);
+ useLayoutEffect(()=>{if(!open&&region.current?.contains(document.activeElement)){const trigger=region.current.previousElementSibling;const target=trigger?.matches('[tabindex="0"]')?trigger:trigger?.querySelector('button:not(:disabled)');if(target instanceof HTMLElement)target.focus();}},[open]);
  useLayoutEffect(()=>{if(open)last.current=children;},[open,children]);
  useLayoutEffect(()=>{
   let frame=0,second=0;
@@ -37,7 +39,7 @@ function InlineNeighbour({open,children}:{open:boolean;children?:ReactNode}){
   return()=>{cancelAnimationFrame(frame);cancelAnimationFrame(second);if(timer!==undefined)window.clearTimeout(timer);};
  },[open]);
  if(!open&&!retained)return null;
- return <div className={'sn-inline-motion'+(visible?' sn-inline-visible':'')} aria-hidden={!open} ref={node=>{if(node)node.toggleAttribute('inert',!open);}}>
+ return <div className={'sn-inline-motion'+(visible?' sn-inline-visible':'')} aria-hidden={!open} ref={node=>{region.current=node;if(node)node.toggleAttribute('inert',!open);}}>
   <div className="sn-inline-clip">{open?children:last.current}</div>
  </div>;
 }
@@ -50,7 +52,7 @@ type Snapshot={
  trip:string;index:number;rects:Map<number,DOMRect>;
  previousName:string;previousTime:string;previousOffset:string;
 };
-export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighbourIndex=null,neighbourContent}:Props){
+export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighboursEnabled=true,neighbourIndex=null,neighbourContent}:Props){
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
@@ -76,6 +78,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
   const rects=new Map<number,DOMRect>();
   for(const node of nodes){
    const n=Number(node.dataset.stopIndex);
+   node.getAnimations?.().forEach(animation=>animation.cancel());
    if(Number.isInteger(n))rects.set(n,node.getBoundingClientRect());
   }
   const old=previous.current;
@@ -136,10 +139,10 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  useLayoutEffect(()=>{if(previous.current)previous.current.previousOffset=neutralClock?'—':signed(remaining);},[remaining,neutralClock]);
  if(!current)return null;
  return <div className="boardStack mainStopBoard" ref={stack} role="group" aria-label="Zastávkový jízdní řád">
-  <div ref={activeCard} className={'activeDeparture '+clock+' sb-current-interactive'}
-   role="button" tabIndex={0} aria-expanded={neighbourIndex===index} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(neutralClock?'nedostupný':signed(remaining))}
-   onClick={()=>onOpenStop(index!)}
-   onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onOpenStop(index!);}}}>
+  <div ref={activeCard} className={'activeDeparture '+clock+(neighboursEnabled?' sb-current-interactive':'')}
+   role={neighboursEnabled?"button":undefined} tabIndex={neighboursEnabled?0:undefined} aria-expanded={neighboursEnabled?neighbourIndex===index:undefined} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(neutralClock?'nedostupný':signed(remaining))}
+   onClick={neighboursEnabled?()=>onOpenStop(index!):undefined}
+   onKeyDown={e=>{if(neighboursEnabled&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onOpenStop(index!);}}}>
    <span className="activeStopName">{current.name}{marker(connectionMarkers[index!])}</span>
    <span className="departureNumbers">
     <span className="liveOffset" aria-label="Časový rozdíl vůči jízdnímu řádu">{neutralClock?'—':signed(remaining)}</span>
@@ -152,7 +155,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    return <Fragment key={(isNext?'next-':'current-')+n}>
     {changeTo&&!visualBoundary&&<div className="chainTransitionNote"><span aria-hidden="true">↳</span> Dále jako linka <strong>{changeTo}</strong></div>}
     <div data-stop-index={n} className={"upcomingStop"+(!isNext&&neighbourIndex===localIndex?" upcomingStopOpen":"")}>
-     {isNext?(
+     {isNext||!neighboursEnabled?(
       <div className="upcomingButton chainUpcoming">
        <span className="upcomingName">{stop.name}{!isNext&&marker(connectionMarkers[localIndex])}</span>
        <time className="upcomingTime">{formatStopTime(stop.departure||stop.arrival)}</time>

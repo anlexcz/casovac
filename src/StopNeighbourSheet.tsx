@@ -52,7 +52,7 @@ export default function StopNeighbourSheet({
      onClick={e=>{e.stopPropagation();onClose();}} aria-label="Zavřít okolní spoje">×</button>
    </header>
    <div className="sn-sheet-body">
-    <StopNeighbours key={stopKey} data={data} updatedAt={updatedAt} loading={loading} error={error} liveIncomplete={liveIncomplete}
+    <StopNeighbours key={stopKey} data={data} clockNow={ageNow} updatedAt={updatedAt} loading={loading} error={error} liveIncomplete={liveIncomplete}
      colourOrder={colourOrder} tolerance={tolerance} hysteresis={hysteresis}
      ownLine={ownLine} ownOrder={ownOrder} ownVehicle={ownVehicle}/>
    </div>
