@@ -187,10 +187,15 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
 
       </div>
     </div>
-    <div className="mainTracking"><div className={'trackingState '+statusColor} title={statusDescription}>
-     <span className="statusDot" aria-hidden="true"/><strong>{dataState.label}</strong><span>{dataState.connection}</span>
+    <div className={'mainTracking mainTracking-'+dataState.kind}>
+     <div className={'trackingState '+statusColor} title={statusDescription}>
+      <span className="statusDot" aria-hidden="true"/><strong>{dataState.label}</strong>
+      <span className="trackingDetail">{dataState.kind==='live'&&!dataState.neutralClock?dataState.detail.replace('Poloha potvrzena · odpočet podle JŘ','Odpočet dle JŘ'):dataState.detail}</span>
+     </div>
+     <span className={'trackingConnection '+(dataState.connection==='API dostupné'?'trackingConnectionOk':'trackingConnectionNotice')} title={dataState.connection}>
+      {dataState.connection==='API dostupné'?<><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg><span className="srOnly">API dostupné</span></>:dataState.connection}
+     </span>
     </div>
-    <p className="trackingDetail">{dataState.detail}</p></div>
     {highlightedStop&&displayedIndex!==null?
      <StopBoard neighboursEnabled={neighbourSettings.enabled} stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
