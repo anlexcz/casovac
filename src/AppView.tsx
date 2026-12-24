@@ -1,5 +1,4 @@
 import {useEffect,useState} from 'react';
-import {useNeighbourIdleTimeout} from './useNeighbourIdleTimeout';
 import StopNeighbourSheet from './StopNeighbourSheet';
 import Diagnostics from './Diagnostics';
 import StopBoard from './StopBoard';
@@ -63,17 +62,16 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  const eligibleAuto=neighbourSettings.enabled&&neighbourSettings.mode!=='off'&&
   neighbourIndex===null&&autoNeighbourReady&&autoTargetIndex!==null&&
   sheetIndex===autoTargetIndex&&sheetStop!==null&&dismissedStop!==sheetKey&&
-  stopNeighbours.complete&&!!verifiedNeighbourData&&
-  (neighbourSettings.mode==='all'||(verifiedNeighbourData.rows.length>0&&!repeatedOnly));
+  (neighbourSettings.mode==='all'||(!!verifiedNeighbourData&&verifiedNeighbourData.rows.length>0&&!repeatedOnly));
  const autoOpen=neighbourSettings.mode!=='off'&&neighbourIndex===null&&dismissedStop!==sheetKey&&
   (pinnedActive||eligibleAuto);
  const sheetOpen=neighbourSettings.enabled&&!diagnostics&&!settings&&
   (neighbourIndex!==null||autoOpen);
  useEffect(()=>{
-  if(!eligibleAuto||sheetIndex===null||neighbourIndex!==null)return;
+  if(!eligibleAuto||settings||diagnostics||sheetIndex===null||neighbourIndex!==null)return;
   if(pinnedActive&&!autoTransfer)return;
   setPinnedAutoNeighbour({tripId,index:sheetIndex});
- },[eligibleAuto,sheetIndex,neighbourIndex,tripId,pinnedActive,autoTransfer,setPinnedAutoNeighbour]);
+ },[eligibleAuto,settings,diagnostics,sheetIndex,neighbourIndex,tripId,pinnedActive,autoTransfer,setPinnedAutoNeighbour]);
  useEffect(()=>{
   // Only verified departure beyond the target (or a changed trip) ends it;
   // a predicted display index, delayed API refresh or lost LIVE cannot.
@@ -93,11 +91,6 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   if(sheetOpen&&sheetIndex!==null)setDismissedStop(sheetKey);
   setNeighbourIndex(i);
  };
- const manualSheet=neighbourSettings.enabled&&neighbourIndex!==null&&!settings&&!diagnostics;
- const manualIdle=useNeighbourIdleTimeout(
-  manualSheet,tripId+'|'+String(neighbourIndex),neighbourSettings.manualCloseSeconds,
-  closeNeighbourSheet
- );
  return <main className="appShell">
   <header className="topbar">
    <div><h1>ČASOVAČ<span className="dot">.</span></h1></div>
@@ -203,9 +196,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    liveIncomplete={stopNeighbours.liveIncomplete}
    ownLine={visualLine} ownOrder={visualOrder}
    ownVehicle={chosen?vehicleId(chosen):lastSeen?.vehicle??''}
-   remainingSeconds={manualSheet?manualIdle.remaining:null}
-   countdownTotalSeconds={neighbourSettings.manualCloseSeconds}
-   onInteraction={manualIdle.reset}
+   remainingSeconds={null}
+   countdownTotalSeconds={0}
+   onInteraction={()=>{}}
    onClose={closeNeighbourSheet}/>:null}
       onOpenStop={openStopSheet} animate={manual===null&&!diagnostics} neutralClock={dataState.neutralClock}
       activeLine={active[0]} visualBoundary={atChainBoundary}
@@ -252,22 +245,6 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.enabled}
      onChange={e=>updateNeighbourSettings({enabled:e.target.checked})}/>
      <span>Zobrazovat okolní spoje u zastávek</span></label>
-    <label htmlFor="neighbourLead">Automaticky otevřít před předchozí zastávkou (sekundy)</label>
-    <input id="neighbourLead" type="number" min="30" max="180" step="10"
-     value={neighbourSettings.autoOpenSeconds}
-     onChange={e=>updateNeighbourSettings({autoOpenSeconds:Math.max(30,Math.min(180,Number(e.target.value)||90))})}/>
-    <label htmlFor="neighbourManualTimeout">Automaticky zavřít ručně otevřený panel</label>
-    <select id="neighbourManualTimeout" value={neighbourSettings.manualCloseSeconds}
-     onChange={e=>updateNeighbourSettings({manualCloseSeconds:Number(e.target.value)})}>
-     <option value={0}>Nikdy</option>
-     <option value={15}>Po 15 sekundách</option>
-     <option value={30}>Po 30 sekundách</option>
-     <option value={45}>Po 45 sekundách</option>
-     <option value={60}>Po 60 sekundách</option>
-     <option value={90}>Po 90 sekundách</option>
-     <option value={120}>Po 120 sekundách</option>
-     <option value={180}>Po 180 sekundách</option>
-    </select>
     <label htmlFor="neighbourAuto">Automatické rozbalení</label>
     <select id="neighbourAuto" value={neighbourSettings.mode}
      onChange={e=>updateNeighbourSettings({mode:e.target.value as typeof neighbourSettings.mode})}>
