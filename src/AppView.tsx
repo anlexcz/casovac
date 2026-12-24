@@ -16,7 +16,7 @@ import type {BoardSnapshot} from './retainedBoard.ts';
 import type {Stop} from './tripData';
 
 type Props=ReturnType<typeof useAppController>;
-export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
+export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,pollStartedAt,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
  const boardScope=active&&token.trim()?JSON.stringify([active,selectedTrip,token]):'';
  const boardMemory=useRef<BoardSnapshot<Stop>|null>(null);
  const boardValid=!!boardScope&&!!tripId&&trip.tripId===tripId&&displayedIndex!==null&&!!highlightedStop;
@@ -38,9 +38,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  useEffect(()=>{if(!menuOpen)return;if(!debugEnabled){setMenuOpen(false);return;}const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenuOpen(false);menuButtonRef.current?.focus();}};const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!menuRef.current?.contains(e.target))setMenuOpen(false);};window.addEventListener('keydown',close);window.addEventListener('pointerdown',outside);return()=>{window.removeEventListener('keydown',close);window.removeEventListener('pointerdown',outside);};},[menuOpen,debugEnabled]);
  useEffect(()=>{if(!debugEnabled)setMenuOpen(false);},[debugEnabled]);
  const refreshAge=lastFetch===null?null:Math.max(0,now-lastFetch);
- const refreshPercent=refreshAge===null?4:Math.max(4,Math.min(100,refreshAge/OWN_VEHICLE_POLL_MS*100));
+ const refreshPercent=pollStartedAt===null?0:Math.max(0,Math.min(100,(now-pollStartedAt)/OWN_VEHICLE_POLL_MS*100));
  const refreshState=error||refreshAge!==null&&refreshAge>OWN_VEHICLE_RETAIN_MS?'error':
-  loading||peerPositionLoading?'loading':refreshAge!==null&&refreshAge>OWN_VEHICLE_POLL_MS*2?'stale':'ok';
+  loading?'loading':refreshAge!==null&&refreshAge>OWN_VEHICLE_POLL_MS*2?'stale':'ok';
  const plannedReady=plannedHeadways.data.status==='ready';
  const front=plannedReady?plannedHeadways.data.ahead:null;
  const rear=plannedReady?plannedHeadways.data.behind:null;
@@ -202,12 +202,11 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
       </div>
     </div>
     <div className={'mainTracking mainTracking-'+dataState.kind}>
-     <div className={'trackingState '+statusColor} title={statusDescription}>
-      <span className="statusDot" aria-hidden="true"/><strong>{dataState.label}</strong>
-      <span className="trackingDetail">{dataState.kind==='live'&&!dataState.neutralClock?dataState.detail.replace('Poloha potvrzena · odpočet podle JŘ','Odpočet dle JŘ'):dataState.detail}</span>
+     <div className={'trackingState '+statusColor} title={statusDescription} aria-label={dataState.label+' · '+statusDescription}>
+      <span className="statusDot" aria-hidden="true"/><span className="trackingAge">{remote.sourceAge===null?'—':Math.max(0,Math.floor(remote.sourceAge))+' s'}</span>
      </div>
      <span className={'trackingConnection '+(dataState.connection==='API dostupné'?'trackingConnectionOk':'trackingConnectionNotice')} title={dataState.connection}>
-      {dataState.connection==='API dostupné'?<><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg><span className="srOnly">API dostupné</span></>:dataState.connection}
+      {dataState.connection==='API dostupné'?<><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg><span className="srOnly">API dostupné</span></>:dataState.connection==='Obnovuji data'?<span aria-label="Obnovuji data">↻</span>:dataState.connection}
      </span>
     </div>
     {boardValid?
