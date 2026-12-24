@@ -37,7 +37,7 @@ function InlineNeighbour({open,children}:{open:boolean;children?:ReactNode}){
   return()=>{cancelAnimationFrame(frame);cancelAnimationFrame(second);if(timer!==undefined)window.clearTimeout(timer);};
  },[open]);
  if(!open&&!retained)return null;
- return <div className={'sn-inline-motion'+(visible?' sn-inline-visible':'')} aria-hidden={!open} inert={!open}>
+ return <div className={'sn-inline-motion'+(visible?' sn-inline-visible':'')} aria-hidden={!open} ref={node=>{if(node)node.toggleAttribute('inert',!open);}}>
   <div className="sn-inline-clip">{open?children:last.current}</div>
  </div>;
 }
