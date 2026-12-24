@@ -198,6 +198,7 @@ export function useStopNeighbours(args:{
  const interval=neighbourPollMs(eta===null?null:eta+(freshFeature(ownFeature,now)&&typeof delayRaw==='number'?delayRaw:0));
  const requestRefresh=(manual=false)=>{
   if(!enabled||busy.current)return;
+  busy.current=true;
   lastRefresh.current=Date.now();
   setRefreshCycle(v=>{if(manual)manualCycle.current=v+1;return v+1;});
  };
@@ -261,6 +262,7 @@ export function useStopNeighbours(args:{
   let valid=true;const controller=new AbortController();
   const old=boardCache.get(boardId(date||'online:'+liveDate,selectedStopId,stop?.arrival||stop?.departure||''));
   const started=Date.now();
+  lastRefresh.current=started;
   const context={stopId:selectedStopId,stopName:stop?.name??'',tripId:ownTripId,
    endpoint:'PID GTFS getDepartures / Golemio fallback'};
   recordNeighbourDiagnostic({
@@ -275,7 +277,7 @@ export function useStopNeighbours(args:{
   }));
   const ownSeconds=gtfsSeconds(stop?.arrival||stop?.departure||'');
   const fallback=()=>token?
-   golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualBoard':'neighbourBoard'}):
+   golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,manualCycle.current===refreshCycle?0:panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualBoard':'neighbourBoard'}):
    Promise.reject(Error('Bez statického PID GTFS nelze načíst odjezdy bez API klíče.'));
   const source=ownSeconds===null||!date?fallback():
    staticNeighbourBoard(selectedStopId,date,ownSeconds).catch(fallback);
@@ -353,7 +355,7 @@ export function useStopNeighbours(args:{
   },350);
   return()=>{alive=false;controller.abort();window.clearTimeout(timer);};
  // A fresh minute updates the bounded LIVE subset; static boards stay cached.
- },[enabled,token,ownTripId,date,currentIndex,stops,refreshCycle,ownFeature?routeOf(ownFeature):'']);
+ },[enabled,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'']);
 
  // Build ONE enrichment snapshot per platform/refresh rather than
  // progressively re-rendering after every route's individual API response.
