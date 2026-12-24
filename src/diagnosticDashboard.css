@@ -1,0 +1,16 @@
+.diagnosticStack,.apiDashboard{min-width:0;display:grid;gap:12px}
+.diagnosticStack>.panel,.apiDashboard{min-width:0;overflow:hidden}
+.diagnosticStack summary,.apiDashboard summary{cursor:pointer;padding:12px 0;font-weight:650;overflow-wrap:anywhere}
+.diagnosticStack details[open]>summary,.apiDashboard details[open]>summary{margin-bottom:8px;border-bottom:1px solid currentColor}
+.diagnosticStack .details,.apiDashboard .apiKpis,.diagnosticStack .apiKpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.diagnosticStack .details>div,.diagnosticStack .apiKpis>div,.apiDashboard .apiKpis>div{min-width:0;overflow-wrap:anywhere;padding:10px;border:1px solid #80808040;border-radius:10px}
+.diagnosticStack strong,.apiDashboard strong{font-variant-numeric:tabular-nums}
+.diagnosticStack pre,.apiDashboard pre{max-width:100%;max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.apiDashboard .apiActions{display:flex;flex-wrap:wrap;gap:8px}
+.apiDashboard nav button{flex:1 1 40%;min-height:44px}
+.apiDashboard nav button[aria-pressed=true]{outline:2px solid currentColor;outline-offset:-2px;font-weight:700}
+.apiDashboard .apiTableWrap{max-width:100%;overflow-x:auto}
+.apiDashboard .apiFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.apiDashboard select,.diagnosticStack select{max-width:100%;min-width:0}
+.diagnosticStack button:focus-visible,.apiDashboard button:focus-visible,.diagnosticStack summary:focus-visible,.apiDashboard summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:360px){.apiDashboard .apiFilters{grid-template-columns:1fr}.diagnosticStack .details>div,.apiDashboard .apiKpis>div{padding:7px}}
