@@ -34,11 +34,15 @@ const delay=(f:Feature):number|null=>{
  }
  return null;
 };
-export function relevantWindows(settings:NeighbourSettings,distance:number):{before:number;after:number}{
+export function dwellSeconds(stop:Pick<Stop,'arrival'|'departure'>):number{
+ const arrival=serviceSeconds(stop.arrival),departure=serviceSeconds(stop.departure);
+ return arrival===null||departure===null?0:Math.max(0,departure-arrival);
+}
+export function relevantWindows(settings:NeighbourSettings,distance:number,stop?:Pick<Stop,'arrival'|'departure'>):{before:number;after:number}{
  void settings;
  // The broad search is upstream; the displayed conflict window is symmetric.
  void distance;
- return {before:120,after:120};
+ return {before:120,after:120+(stop?dwellSeconds(stop):0)};
 }
 export function calculateStopNeighbours(args:{
  ownTripId:string;ownStops:Stop[];ownIndex:number;ownFeature:Feature|null;
@@ -51,7 +55,7 @@ export function calculateStopNeighbours(args:{
  if(!own?.id||!ownFeature)return empty;
  const ownTime=serviceSeconds(schedule(own)),ownDelay=delay(ownFeature);
  if(ownTime===null||ownDelay===null)return empty;
- const win=relevantWindows(settings,distance);
+ const win=relevantWindows(settings,distance,own);
  const rows:NeighbourRow[]=[];
  let incomingBranch=false;
  const ownPrevious=ownStops[ownIndex-1]?.id??'';

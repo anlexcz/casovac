@@ -14,14 +14,14 @@ export const STATIC_LOOKBACK_SECONDS=45*60;
 export const STATIC_LOOKAHEAD_SECONDS=20*60;
 export const ROAD_MODES=new Set(['0','3','11']);
 export async function staticNeighbourBoard(stopId:string,date:string,ownSeconds:number,
- source:Source=pidStatic):Promise<DepartureBoard>{
+ source:Source=pidStatic,dwell=0):Promise<DepartureBoard>{
  if(!stopId||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||
   !Number.isFinite(ownSeconds))throw Error('Chybí ověřená GTFS zastávka, den nebo čas.');
  const confirmed=source.getStopMap&&source.getPlatforms
   ?await physicalBoardingIds(stopId,source as Pick<PidStaticEngine,'getStopMap'|'getPlatforms'>)
   :[stopId];
  const [lists,routes]=await Promise.all([
-  departuresInWindow({source,stopIds:confirmed,date,seconds:ownSeconds,before:STATIC_LOOKBACK_SECONDS,after:STATIC_LOOKAHEAD_SECONDS}),source.getRoutes()
+  departuresInWindow({source,stopIds:confirmed,date,seconds:ownSeconds,before:STATIC_LOOKBACK_SECONDS,after:STATIC_LOOKAHEAD_SECONDS+Math.max(0,dwell)}),source.getRoutes()
  ]);
  const allowed=new Set(confirmed);
  const departures=lists.filter(d=>

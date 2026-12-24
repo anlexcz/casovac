@@ -93,7 +93,7 @@ export function parseNeighbourBoard(args:{
  const ownSchedule=stop.arrival||stop.departure,ownTime=seconds(ownSchedule);
  const result:NeighbourResult={rows:[],significant:false,sharedOutgoing:false,stopId:stop.id,ownSchedule,ownDelay,ownObservedAt,serviceDate};
  if(ownTime===null||!stop.id)return result;
- const window=relevantWindows(settings,distance);
+ const window=relevantWindows(settings,distance,stop);
  const seen=new Set<string>();
  const ownBlockIds=new Set<string>();
  for(const transition of continuations?.values()??[]){
