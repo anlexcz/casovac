@@ -75,9 +75,9 @@ export function remoteEstimate(args:{
   return {...baseResult,index:reference,status:'off-route',source:reference===null?'none':'sequence',
    lastConfirmedIndex:reference,reason:'Vozidlo je mimo tvar plánované trasy. Zobrazuji pouze hlášenou zastávku.'};
  }
- if(apiAge===null||apiAge>90||quality==='expired'||quality==='last-known'&&sourceAge!==null&&sourceAge>120){
+ if(apiAge===null||apiAge>90||quality==='expired'||quality==='last-known'){
   return {...baseResult,index:reference,lastConfirmedIndex:reference,status:'stale',
-   source:reference===null?'none':'sequence',reason:'Data vozidla jsou zastaralá; poslední hlášená zastávka zůstává bez predikce.'};
+   source:reference===null?'none':'sequence',reason:'Poloha nebo odpověď API není čerstvá; poslední hlášená zastávka zůstává bez predikce.'};
  }
  if(reference!==null){
   const descriptor=isAtStop?'Vozidlo hlásí pobyt v zastávce.':isOnTrack?'Vozidlo hlásí jízdu k následující zastávce.':'Zastávka podle hlášení vozidla.';

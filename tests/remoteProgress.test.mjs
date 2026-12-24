@@ -31,7 +31,7 @@ test('does not leave a stop before sufficient observation age',()=>{
  assert.equal(result.predicted,false);
 });
 test('does not predict from stale or off-route observations',()=>{
- for(const remote of [{apiAge:60},{sourceAge:120},{status:'off-route'},{status:'stale'}]){
+ for(const remote of [{apiAge:60},{sourceAge:120,sourceTimestamp:now-120000},{status:'off-route'},{status:'stale'}]){
   const result=run({remote});
   assert.equal(result.predicted,false);
   assert.equal(result.index,0);
@@ -205,4 +205,12 @@ test('a retained prediction stays marked as such when telemetry later becomes st
  assert.equal(stale.index,1);
  assert.equal(stale.predicted,true);
  assert.equal(stale.confirmedIndex,0);
+});
+
+test('overnight GTFS departure respects verified Prague service day and delay',()=>{
+ const night=[{...stops[0],arrival:'24:00:00',departure:'24:00:00'},{...stops[1],arrival:'24:01:00',departure:'24:01:00'}];
+ const t=Date.parse('2026-11-06T23:00:50Z');
+ const vehicle={properties:{last_position:{delay:{actual:60}}}};
+ const result=run({stops:night,now:t,serviceDate:'2026-11-06',vehicle,remote:{sourceTimestamp:t-42000,sourceAge:42}});
+ assert.equal(result.predicted,false);assert.equal(result.threshold,36);
 });

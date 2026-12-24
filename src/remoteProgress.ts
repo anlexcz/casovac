@@ -1,4 +1,6 @@
 import {useRef} from 'react';
+import {gtfsSeconds,serviceInstant} from './serviceClock.ts';
+import {observationQuality} from './telemetry.ts';
 import type {RemoteState} from './remoteTracking';
 import type {Stop} from './tripData';
 
@@ -15,13 +17,7 @@ type Memory={tripId:string;confirmed:ConfirmedStop|null;prediction:Prediction|nu
 export const emptyRemoteProgressMemory=():Memory=>({
  tripId:'',confirmed:null,prediction:null,blockedPredictionAt:null
 });
-const parseClock=(value:string,reference:number):number|null=>{
- const m=/^(\d{1,2}):(\d{2}):(\d{2})$/.exec(value);
- if(!m)return null;
- const date=new Date(reference);
- date.setHours(Number(m[1]),Number(m[2]),Number(m[3]),0);
- return date.getTime();
-};
+const parseClock=(value:string,date:string):number|null=>{const seconds=gtfsSeconds(value);return seconds===null?null:serviceInstant(date,seconds);};
 function delaySeconds(feature:unknown):number|null{
  const f=feature as {properties?:{last_position?:{delay?:{last_stop_arrival?:unknown;actual?:unknown}}}}|null;
  const d=f?.properties?.last_position?.delay;
@@ -31,7 +27,7 @@ function delaySeconds(feature:unknown):number|null{
 }
 export type ProgressInput={
  tripId:string;stops:Stop[];remote:RemoteState;vehicle:unknown;
- now:number;terminalWaiting:boolean;
+ now:number;terminalWaiting:boolean;serviceDate?:string;
 };
 export function calculateRemoteProgress(input:ProgressInput,memory:Memory):RemoteProgress{
  const {tripId,stops,remote,vehicle,now,terminalWaiting}=input;
@@ -46,9 +42,7 @@ export function calculateRemoteProgress(input:ProgressInput,memory:Memory):Remot
   return result(null,'unknown',remote.reason);
  }
  const observedAt=remote.sourceTimestamp;
- const timestampValid=observedAt!==null&&Number.isFinite(observedAt)&&
-  observedAt<=now+10000&&now-observedAt<=90000&&
-  remote.sourceAge!==null&&remote.sourceAge>=0&&remote.sourceAge<=90;
+ const timestampValid=observationQuality(observedAt,now)==='fresh';
  // A stop ID/geometry estimate alone is not proof of arrival/departure.
  // Only the explicit sequence matching the reported vehicle state may change
  // the confirmed timeline or contradict an earlier prediction.
@@ -60,11 +54,12 @@ export function calculateRemoteProgress(input:ProgressInput,memory:Memory):Remot
  const age=held&&observedAt!==null?Math.max(0,(now-observedAt)/1000):null;
  const after=stops[stopIndex+1];
  const current=stops[stopIndex];
- const clockReference=observedAt??now;
+ const clockReference=input.serviceDate??'';
  const plannedCurrent=current?parseClock(current.departure||current.arrival,clockReference):null;
  const plannedNext=after?parseClock(after.arrival||after.departure,clockReference):null;
- const interval=plannedCurrent!==null&&plannedNext!==null?
-  Math.max(0,Math.round((plannedNext-plannedCurrent)/1000)):null;
+ const currentSeconds=gtfsSeconds(current.departure||current.arrival);
+ const nextSeconds=after?gtfsSeconds(after.arrival||after.departure):null;
+ const interval=currentSeconds!==null&&nextSeconds!==null&&nextSeconds>=currentSeconds?nextSeconds-currentSeconds:null;
  // Keep the existing operational prediction thresholds. Correction is only
  // about the ordering and authority of evidence, not changing timing policy.
  const threshold=interval!==null&&interval<=75?36:interval!==null&&interval<=135?40:45;

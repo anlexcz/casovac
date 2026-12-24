@@ -25,3 +25,5 @@ test('estimates, manual correction, GPS and unavailable states are explicit',()=
  assert.equal(trackingPresentation({...input,hasStop:false,hasVehicle:false,loading:true}).kind,'loading');
  assert.equal(trackingPresentation({...input,dateVerified:false}).neutralClock,true);
 });
+
+test('neutral countdown descriptions do not promise a displayed countdown',()=>{for(const override of [{manual:true},{sourceTimestamp:now-100000},{sourceTimestamp:now-200000}]){const result=trackingPresentation({...input,...override});assert.equal(result.neutralClock,true);assert.match(result.detail,/odpočet skryt/);}});

@@ -16,7 +16,7 @@ export function trackingPresentation(args:{
  const withAge=(detail:string)=>detail+(age===null?'': ' · měření před '+age+' s');
  const result=(kind:TrackingPresentation['kind'],label:string,detail:string,color:string,neutralClock=true)=>
   ({kind,label,detail,color,neutralClock,connection});
- if(manual&&hasStop)return result('manual','Ruční korekce','Ručně zvolená zastávka; odpočet vůči JŘ','statusAmber');
+ if(manual&&hasStop)return result('manual','Ruční korekce','Ručně zvolená zastávka; odpočet skryt','statusAmber');
  if(!hasVehicle&&!hasStop&&loading)return result('loading','Načítám','Čekám na vozidlo a jízdní řád','statusGray');
  if(!hasStop)return result('unavailable','Bez polohy',hasVehicle?withAge('Aktuální zastávka není určena'):'Vůz není aktuálně nalezen','statusGray');
  if(quality==='fresh'&&hasVehicle&&lastFetch!==null&&now-lastFetch<=50000&&!error&&
@@ -25,6 +25,6 @@ export function trackingPresentation(args:{
  }
  if(onboard&&hasStop)return result('estimated','GPS · odhad',withAge('GPS telefonu, poloha vozu není čerstvě potvrzena'),'statusAmber');
  if(quality==='fresh'&&hasVehicle)return result('estimated','Odhad',withAge('Zastávka není aktuálně potvrzena'),'statusAmber');
- if(quality==='last-known')return result('last-known','Poslední známé',withAge(confidence==='predicted'?'Poslední odhad zastávky; odpočet podle JŘ':'Poslední známá zastávka; odpočet podle JŘ'),'statusAmber');
- return result('schedule','JŘ',withAge('Poslední zobrazená zastávka není aktuální polohou; odpočet pouze podle JŘ'),'statusGray');
+ if(quality==='last-known')return result('last-known','Poslední známé',withAge(confidence==='predicted'?'Poslední odhad zastávky; odpočet skryt':'Poslední známá zastávka; odpočet skryt'),'statusAmber');
+ return result('schedule','JŘ',withAge('Poslední zobrazená zastávka není aktuální polohou; odpočet skryt'),'statusGray');
 }
