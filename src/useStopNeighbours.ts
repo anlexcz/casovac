@@ -92,7 +92,7 @@ export function useStopNeighbours(args:{
 }){
  const {enabled:configured,token,now,ownFeature,ownTripId,stops,currentIndex,requestedIndex,settings,knownFeatures,staticDate}=args;
  const {livePositionStore,neighbourPulse}=args;
- const [warmTick,setWarmTick]=useState(0);
+ const warmupPulse=useRef<((tick:number)=>void)|null>(null);
  const panelActive=args.panelActive??false;
  const prefetchActive=args.prefetchActive??true;
  const enabled=configured&&(panelActive||prefetchActive);
@@ -213,7 +213,7 @@ export function useStopNeighbours(args:{
  useEffect(()=>{
   if(!enabled)return;
   const pulse=(tick:number)=>{
-   if(prefetchActive)setWarmTick(tick);
+   if(prefetchActive)warmupPulse.current?.(tick);
    if(Date.now()-lastRefresh.current>=interval)requestRefresh();
   };
   neighbourPulse.current=pulse;
@@ -330,8 +330,12 @@ export function useStopNeighbours(args:{
   if(!enabled||!prefetchActive||!token||!date||currentIndex===null||!stops.length)return;
   let alive=true;const controller=new AbortController();
   const generation=livePositionStore.captureGeneration();
+  let running=false;
+  const run=(warmTick:number)=>{
+  if(!alive||running)return;
   const upcoming=stops.slice(currentIndex+1,currentIndex+1+UPCOMING_STOP_COUNT).filter((s,i)=>!!s.id&&warmTick%(i===0?2:i<3?4:8)===0);
-  const timer=window.setTimeout(()=>{
+  if(!upcoming.length)return;
+  running=true;
    void (async()=>{
     const boards=await Promise.all(upcoming.map(async item=>{
      const cacheKey=boardId(date,item.id,item.arrival||item.departure||'');
@@ -365,11 +369,13 @@ export function useStopNeighbours(args:{
       }catch{/* Optional ahead-of-time LIVE does not block the timer. */}
      }));
     }
-   })();
-  },350);
-  return()=>{alive=false;controller.abort();window.clearTimeout(timer);};
+   })().catch(()=>{}).finally(()=>{running=false;});
+  };
+  warmupPulse.current=run;
+  const timer=window.setTimeout(()=>run(0),350);
+  return()=>{alive=false;controller.abort();window.clearTimeout(timer);if(warmupPulse.current===run)warmupPulse.current=null;};
  // A fresh minute updates the bounded LIVE subset; static boards stay cached.
- },[enabled,prefetchActive,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'',warmTick]);
+ },[enabled,prefetchActive,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'']);
 
  // Build ONE enrichment snapshot per platform/refresh rather than
  // progressively re-rendering after every route's individual API response.
@@ -388,7 +394,7 @@ export function useStopNeighbours(args:{
   .map(d=>d.route?.short_name??'').filter(Boolean)).size;
  const liveIncomplete=!token||allRouteCount>routes.length||(live.key===key&&live.failed)||(detail.key===key&&!!detail.failed);
  useEffect(()=>{
-  if(!enabled||!readyBoard){setLivePending(false);return;}
+  if(!enabled||!readyBoard||boardState.key!==key||boardState.cycle!==refreshCycle||boardState.loading){setLivePending(false);return;}
   if(!token){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:[],complete:true,failed:true});return;}
   if(!routes.length){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:knownFeatures,complete:true,failed:false});return;}
   let active=true;const controller=new AbortController();
@@ -460,7 +466,7 @@ export function useStopNeighbours(args:{
   })();
   return()=>{active=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[enabled,token,key,routeKey,refreshCycle,readyBoard]);
+ },[enabled,token,key,routeKey,refreshCycle,readyBoard,boardState.key,boardState.cycle,boardState.loading]);
 
  // Do not publish partial route enrichment: calculate from one completed
  // snapshot and prepare exact-trip geometry for both nearby scheduled rows
