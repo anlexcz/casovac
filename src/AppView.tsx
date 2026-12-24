@@ -1,3 +1,4 @@
+import './settingsDisplay.css';
 import {useEffect,useState} from 'react';
 import StopNeighbourSheet from './StopNeighbourSheet';
 import Diagnostics from './Diagnostics';
@@ -234,13 +235,10 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setSettings(false);}}>
    <div className="modal settingsModal" role="dialog" aria-modal="true" aria-label="Nastavení">
     <div className="row"><h2>Nastavení</h2><button className="iconButton" onClick={()=>setSettings(false)} aria-label="Zavřít">✕</button></div>
-    <section className="settingsGroup" aria-label="Vzhled a zobrazení"><h3 className="settingsSectionHeading">Vzhled a zobrazení</h3>
-    <label className="rememberOption"><input type="checkbox" checked={showHeadways} onChange={e=>setShowHeadways(e.target.checked)}/><span>Zobrazovat rozestupy spojů</span></label>
-    <p className="hint">Malé údaje ↑ předchozí a ↓ následující spoj. Pouze při spolehlivých živých datech a na společné části trasy. Nastavení se ukládá v tomto prohlížeči.</p>
-    <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.colourOrder}
-     onChange={e=>updateNeighbourSettings({colourOrder:e.target.checked})}/>
-     <span>Barevně hodnotit pravděpodobné pořadí</span></label>
-    <p className="hint">Okolní spoje v rozmezí ±2 minut od očekávaného příjezdu, na stejné nástupní hraně. Řazení podle očekávaného času průjezdu.</p>
+    <section className="settingsGroup settingsDisplay" aria-label="Vzhled a zobrazení"><h3 className="settingsSectionHeading">Vzhled a zobrazení</h3>
+    <label className="settingsToggle"><span><strong>Rozestupy spojů</strong><small>Odstup předchozího a následujícího spoje na společné trase, pokud jsou dostupná spolehlivá data.</small></span><input type="checkbox" role="switch" checked={showHeadways} onChange={e=>setShowHeadways(e.target.checked)}/></label>
+    <label className="settingsToggle"><span><strong>Barevné hodnocení pořadí</strong><small>Barevně odlišuje pravděpodobné změny pořadí okolních spojů. Nemění jejich výběr ani řazení.</small></span><input type="checkbox" role="switch" checked={neighbourSettings.colourOrder} onChange={e=>updateNeighbourSettings({colourOrder:e.target.checked})}/></label>
+    <p className="hint">Preference se ukládají v tomto prohlížeči.</p>
     </section>
     <section className="settingsGroup" aria-label="Sledování"><h3 className="settingsSectionHeading">Sledování</h3>
     <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.enabled}
