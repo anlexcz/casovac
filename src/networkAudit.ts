@@ -2,8 +2,21 @@
  * Write path is best-effort, asynchronous and independent of diagnostic visibility. */
 import {IndexedNetworkAudit} from './networkAuditStore.ts';
 import {addDay,dailyCutoff,DETAIL_MS,groupMetrics,mergeMetrics,summarize} from './networkAuditModel.ts';
-import type {DayMetrics,HttpOutcome,NetworkEvent,NetworkEventKind} from './networkAuditModel.ts';
+import type {DayMetrics,HttpOutcome,NetworkEvent,NetworkEventKind,PageContext} from './networkAuditModel.ts';
 export type {NetworkEventKind,NetworkEvent} from './networkAuditModel.ts';
+let revision=0,changedAt=Date.now(),hiddenAt:number|null=null,lastEvent='initial';
+function lifecycle(event:Event){
+ revision++;changedAt=Date.now();lastEvent=event.type;
+ if(event.type==='visibilitychange')hiddenAt=document.hidden?changedAt:null;
+}
+if(typeof document!=='undefined'){
+ hiddenAt=document.hidden?Date.now():null;
+ for(const name of ['visibilitychange','freeze','resume'])document.addEventListener(name,lifecycle);
+ for(const name of ['pagehide','pageshow','online','offline'])window.addEventListener(name,lifecycle);
+}
+export function pageContext():PageContext{
+ return {visibility:typeof document==='undefined'?'unknown':document.visibilityState,online:typeof navigator==='undefined'?null:navigator.onLine??null,revision,sinceChangeMs:Math.max(0,Date.now()-changedAt),hiddenMs:hiddenAt===null?null:Math.max(0,Date.now()-hiddenAt),lastEvent};
+}
 const SCENARIO='casovac:network-audit-scenario:v1';
 export const auditScenarios=['default','start','tracking-15m','chain','chooser','stop-board','background','api-outage','other-mode'] as const;
 const sources=new Set(['golemioClient','ownVehicle','ownVehicle-fallback','orderLookup','coreDuty','plannedPeerPositions',
@@ -37,13 +50,13 @@ export function endpointLabel(raw:string):string{
 }
 export function recordNetworkEvent(entry:{
  source:string;url:string;kind:NetworkEventKind;status?:number|null;outcome?:HttpOutcome;atMs?:number;
- durationMs?:number|null;ttlMs?:number|null;scenario?:string;
+ durationMs?:number|null;ttlMs?:number|null;scenario?:string;startContext?:PageContext;reason?:string;queueMs?:number;retry?:number;
 }):void{
  if(typeof window==='undefined'&&typeof indexedDB==='undefined')return;
  try{
   const atMs=entry.atMs??Date.now(),status=entry.status??null,endpoint=endpointLabel(entry.url);
   if(!endpoint.startsWith('golemio/'))return;
-  const event:NetworkEvent={at:new Date(atMs).toISOString(),atMs,scenario:entry.scenario&&auditScenarios.some(s=>s===entry.scenario)?entry.scenario:getNetworkAuditScenario(),
+  const event:NetworkEvent={context:pageContext(),startContext:entry.startContext,reason:entry.reason,queueMs:entry.queueMs,retry:entry.retry,at:new Date(atMs).toISOString(),atMs,scenario:entry.scenario&&auditScenarios.some(s=>s===entry.scenario)?entry.scenario:getNetworkAuditScenario(),
    source:sources.has(entry.source)?entry.source:'other',endpoint,kind:entry.kind,status,
    outcome:entry.kind==='http'?(entry.outcome??(status!==null&&status>=200&&status<300?'success':'error')):null,
    durationMs:typeof entry.durationMs==='number'&&Number.isFinite(entry.durationMs)?Math.max(0,Math.round(entry.durationMs)):null,
@@ -65,7 +78,7 @@ export async function networkAuditReport(now=Date.now()){
   .sort((a,b)=>a.atMs-b.atMs);
  const days=new Map((snapshot?.days??[]).map(d=>[d.day,d]));
  for(const [day,row] of fallbackDays){if(day<dailyCutoff(now))continue;const prior=days.get(day);days.set(day,prior?{day,...mergeMetrics(prior,row)}:row);}
- return {version:2,scope:'local-browser' as const,storage:snapshot?(degraded?'partial':'persistent'):'memory-only',
+ return {version:3,scope:'local-browser' as const,storage:snapshot?(degraded?'partial':'persistent'):'memory-only',
   exportedAt:new Date(now).toISOString(),scenario:getNetworkAuditScenario(),events,
   days:[...days.values()].sort((a,b)=>b.day.localeCompare(a.day)),
   total:summarize(events),summary:groupMetrics(events)};
@@ -79,12 +92,12 @@ export async function clearNetworkAudit():Promise<boolean>{
  return ok;
 }
 export async function auditedFetch(input:string|URL,init:RequestInit|undefined,source:string):Promise<Response>{
- const target=String(input),started=Date.now();
+ const target=String(input),started=Date.now(),startContext=pageContext();
  try{
   const response=await fetch(input,init);
-  recordNetworkEvent({source,url:target,kind:'http',status:response.status,atMs:started,durationMs:Date.now()-started});return response;
- }catch(error){recordNetworkEvent({source,url:target,kind:'http',atMs:started,durationMs:Date.now()-started,
-  outcome:init?.signal?.aborted?'aborted':'error'});throw error;}
+  recordNetworkEvent({source,url:target,kind:'http',status:response.status,atMs:started,startContext,durationMs:Date.now()-started});return response;
+ }catch(error){recordNetworkEvent({source,url:target,kind:'http',atMs:started,startContext,durationMs:Date.now()-started,
+  reason:init?.signal?.aborted?'caller-abort':'transport-unknown',outcome:init?.signal?.aborted?'aborted':'error'});throw error;}
 }
 export async function downloadNetworkAudit():Promise<void>{
  if(typeof document==='undefined')return;
