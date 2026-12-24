@@ -70,7 +70,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   {label:'Golemio',state:error?'Chyba požadavku':!active?'Nesleduje se':lastFetch===null?'Čeká na odpověď':age!==null&&age<=60?'Nedávná odpověď':'Starší odpověď',tone:error?'bad':active&&age!==null&&age<=60?'good':''},
   {label:'Telemetrie',state:!active?'Nesleduje se':qualityLabel,tone:active&&quality==='fresh'?'good':active&&quality==='expired'?'bad':''},
   {label:'Jízdní řád',state:trip.error?'Chyba JŘ':trip.loading?'Načítám':stops.length?(trip.source||'Načteno'):'Není načten',tone:trip.error?'bad':stops.length&&!trip.loading?'good':''},
-  {label:'GPS telefonu',state:!gpsWanted?'Vypnuta':gpsError?'Chyba GPS':!gps?'Čeká na polohu':onboard?'Spárována s vozem':'Bez ověřeného párování',tone:gpsWanted&&gpsError?'bad':gpsWanted&&onboard?'good':''},
+  {label:'GPS telefonu',state:!gpsWanted?'Vypnuta':gpsError?'Chyba GPS':!gps?'Čeká na polohu':gpsAge===null||gpsAge< -10||gpsAge>15?'Nečerstvá poloha':gps.accuracy>35?'Nepřesná poloha':onboard?'Spárována s vozem':'Bez ověřeného párování',tone:gpsWanted&&gpsError?'bad':gpsWanted&&onboard&&gpsAge!==null&&gpsAge>=-10&&gpsAge<=15&&!!gps&&gps.accuracy<=35?'good':''},
   {label:'Identita výkonu',state:trackedService?.verified?'Ověřena':active?'Čeká na ověření':'Nesleduje se',tone:trackedService?.verified?'good':''},
   {label:'Okolní spoje',state:!neighbourGate.enabled?'Vypnuty':!neighbourGate.hasPlatform?'Bez vybrané hrany':'Hrana identifikována',tone:''}
  ];
@@ -122,7 +122,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
      ' · důvod: '+peerReasons[side]}</strong>
     <small>{peerLastKnown[side]?
      'Poslední vůz #'+peerLastKnown[side]!.vehicle+' · měření '+
-      new Date(peerLastKnown[side]!.observedAt).toLocaleTimeString('cs-CZ'):
+      new Date(peerLastKnown[side]!.observedAt).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):
      'Poloha zatím nebyla potvrzena'}</small>
    </div>)}
   </div>
@@ -176,8 +176,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   {recorder.session?<div className="details">
     <div><small>SLEDOVANÉ POŘADÍ / TEST</small><strong>{recorder.session.target.line}/{recorder.session.target.order} · {recorder.session.options.testScenario??'nezadáno'}</strong></div>
     <div><small>ZÁZNAMŮ</small><strong>{recorder.session.events.length} / {recorder.session.limits.maxEvents}</strong></div>
-    <div><small>ZAČÁTEK</small><strong>{new Date(recorder.session.startedAt).toLocaleString('cs-CZ')}</strong></div>
-    <div><small>POSLEDNÍ VZOREK</small><strong>{recorder.session.events.length?new Date(recorder.session.events[recorder.session.events.length-1].receivedAt).toLocaleTimeString('cs-CZ'):'—'}</strong></div>
+    <div><small>ZAČÁTEK</small><strong>{new Date(recorder.session.startedAt).toLocaleString('cs-CZ',{timeZone:'Europe/Prague'})}</strong></div>
+    <div><small>POSLEDNÍ VZOREK</small><strong>{recorder.session.events.length?new Date(recorder.session.events[recorder.session.events.length-1].receivedAt).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'—'}</strong></div>
    </div>:<div className="recorderSetup">
     <label htmlFor="testScenario">TESTOVACÍ SITUACE</label>
     <select id="testScenario" value={scenario} onChange={e=>setScenario(e.target.value as 'gps-off'|'gps-remote'|'gps-onboard')}>
@@ -216,7 +216,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
    <div><small>OVĚŘENÍ NÁVAZNOSTI</small><strong>{handoffContinuity}</strong></div>
    <div><small>SPÍNAČ PŘECHODU</small><strong>{handoffDeparture}</strong></div>
    <div><small>POSLEDNÍ PŘEPNUTÍ</small><strong>{lastHandoff?
-    lastHandoff.from+' → '+lastHandoff.to+' · '+new Date(lastHandoff.time).toLocaleTimeString('cs-CZ'):'—'}</strong></div>
+    lastHandoff.from+' → '+lastHandoff.to+' · '+new Date(lastHandoff.time).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'—'}</strong></div>
   </div>
   {lastHandoff&&<details><summary>Zdůvodnění posledního přepnutí</summary><pre>{JSON.stringify(lastHandoff,null,2)}</pre></details>}
   <p className="hint">Pokud denní GTFS potvrdí změnu linky, kontroluje každých 40 s
@@ -229,7 +229,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
     <div className="details">
      <div><small>SLEDOVÁNO</small><strong>{chainDiagnostic.target} · #{chainDiagnostic.vehicle}</strong></div>
      <div><small>NÁVAZNÁ LINKA</small><strong>{chainDiagnostic.relatedLine}</strong></div>
-     <div><small>POSLEDNÍ KONTROLA</small><strong>{chainDiagnostic.time?new Date(chainDiagnostic.time).toLocaleTimeString('cs-CZ'):'—'}</strong></div>
+     <div><small>POSLEDNÍ KONTROLA</small><strong>{chainDiagnostic.time?new Date(chainDiagnostic.time).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'—'}</strong></div>
      <div><small>ZÁZNAMŮ DRUHÉ LINKY CELKEM</small><strong>{chainDiagnostic.relatedTotal}</strong></div>
      <div><small>KANDIDÁTI NÁVAZNÉ LINKY (POŘADÍ NEBO VŮZ)</small><strong>{chainDiagnostic.related.length} záznamů</strong></div>
      <div><small>SHODNÉ VOZIDLO NA PŮVODNÍ LINCE</small><strong>{chainDiagnostic.primary.length} záznamů</strong></div>
@@ -261,12 +261,12 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <div className="details">
    <div><small>GPS / VOZIDLO</small><strong>{onboardDecision.gap===null?'—':Math.round(onboardDecision.gap)+' m'}</strong></div>
    <div><small>GPS / PLÁNOVANÁ TRASA</small><strong>{onboardDecision.routeGap===null?'—':Math.round(onboardDecision.routeGap)+' m'}</strong></div>
-   <div><small>POSLEDNÍ SPÁROVÁNÍ</small><strong>{onboardDecision.lastPairedAt===null?'—':new Date(onboardDecision.lastPairedAt).toLocaleTimeString('cs-CZ')}</strong></div>
+   <div><small>POSLEDNÍ SPÁROVÁNÍ</small><strong>{onboardDecision.lastPairedAt===null?'—':new Date(onboardDecision.lastPairedAt).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'})}</strong></div>
    <div><small>REŽIM DOTAZU</small><strong>{queryMode}</strong></div>
    <div><small>STAV NA KONEČNÉ</small><strong>{terminalWaiting?'Čeká · '+(terminalName??'—'):'Nepotvrzeno'}</strong></div>
    <div><small>POČET KANDIDÁTŮ</small><strong>{terminalCandidates.length}</strong></div>
    <div><small>POSLEDNÍ ZNÁMÝ VŮZ</small><strong>{lastSeen?.vehicle??'—'}</strong></div>
-   <div><small>POSLEDNÍ VÝSKYT</small><strong>{lastSeen?new Date(lastSeen.lastSeenAt).toLocaleString('cs-CZ'):'—'}</strong></div>
+   <div><small>POSLEDNÍ VÝSKYT</small><strong>{lastSeen?new Date(lastSeen.lastSeenAt).toLocaleString('cs-CZ',{timeZone:'Europe/Prague'}):'—'}</strong></div>
    <div><small>VOZIDLO NA JINÉM TRIPU</small><strong>{relatedVehicle?relatedVehicle.route+'/'+relatedVehicle.order+' · '+relatedVehicle.state:'Neověřeno'}</strong></div>
   </div>
   <details><summary>Kandidáti z posledního dotazu</summary><pre>{JSON.stringify(terminalCandidates,null,2)}</pre></details>
@@ -292,7 +292,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  </details>
  </section>
  <div className="panel"><details><summary>Živá data vozidla</summary><div className="row"><h2>Živá data {active?.join('/')??'—'}</h2><span className={'status '+(quality==='fresh'?'good':quality==='expired'?'bad':'')}>{qualityLabel}</span></div>
- <p className="hint">Aktualizace: {lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ'):'—'} · stáří {age??'—'} s</p>
+ <p className="hint">Aktualizace: {lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'—'} · stáří {age??'—'} s</p>
  <p>Na lince nalezeno {features.length} vozidel. Shody pořadí: {matchingCount}.</p>
  {error&&<p className="warn">{error}</p>}
  {chosen&&<div className="details">
