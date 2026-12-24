@@ -34,6 +34,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const [relatedVehicle,setRelatedVehicle]=useState<{vehicle:string;route:string;order:string;state:string;time:number}|null>(null);
  const [terminalCandidates,setTerminalCandidates]=useState<unknown[]>([]);
  const [loading,setLoading]=useState(false);
+ const [pollStartedAt,setPollStartedAt]=useState<number|null>(null);
  const previousScanRef=useRef(0);
  const lastUsefulRef=useRef<{key:string;features:Feature[];at:number}|null>(null);
  const requestRef=useRef(0);
@@ -47,7 +48,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
   const generation=++requestRef.current;
   async function refresh(){
    if(busy||!alive)return;busy=true;setLoading(true);
-   const requestStartedAt=Date.now();
+   const requestStartedAt=Date.now();setPollStartedAt(requestStartedAt);
    try{
     const url=new URL(API);url.searchParams.set('routeShortName',active![0]);url.searchParams.set('limit','1000');
     url.searchParams.set('includeNotTracking','true');
@@ -168,5 +169,5 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
   window.addEventListener('online',reconnect);
   return()=>{alive=false;clearInterval(timer);window.removeEventListener('online',reconnect);controller.abort();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading};
+ return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt};
 }

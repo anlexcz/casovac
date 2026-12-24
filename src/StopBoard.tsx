@@ -56,6 +56,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
+ const motion=useRef<Animation[]>([]);
 
  const board=chainBoard(stops,predecessor,continuation,activeLine);
  const allStops=board.stops;
@@ -73,17 +74,18 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  useLayoutEffect(()=>{
   const root=stack.current,card=activeCard.current;
   if(!root||!card)return;
+  const old=previous.current;
+  const changed=old!==null&&(old.trip!==tripId||old.index!==currentIndex);
+  if(changed||!animate){motion.current.forEach(a=>a.cancel());motion.current=[];}
   // Only following stops have measured positions. The active coloured card is
   // a permanent layout anchor and must never participate in the FLIP movement.
   const nodes=Array.from(root.querySelectorAll<HTMLElement>('.upcomingStop[data-stop-index]'));
   const rects=new Map<number,DOMRect>();
   for(const node of nodes){
    const n=Number(node.dataset.stopIndex);
-   node.getAnimations?.().forEach(animation=>animation.cancel());
-   if(Number.isInteger(n))rects.set(n,node.getBoundingClientRect());
+   if(Number.isInteger(n)){const rect=node.getBoundingClientRect();const transform=getComputedStyle(node).transform;const dy=transform==='none'?0:new DOMMatrixReadOnly(transform).m42;rects.set(n,new DOMRect(rect.x,rect.y-dy,rect.width,rect.height));}
   }
-  const old=previous.current;
-  const sequential=old!==null&&old.trip===tripId&&currentIndex===old.index+1;
+  const sequential=old!==null&&old.trip===tripId&&currentIndex>old.index;
   const reduced=typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(sequential&&animate&&!reduced&&typeof Element.prototype.animate==='function'){
    // The lower rows slide into their new positions; never move the anchor card.
@@ -92,9 +94,8 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     if(!before)continue;
     const dy=before.top-node.getBoundingClientRect().top;
     if(Math.abs(dy)<1)continue;
-    node.getAnimations?.().forEach(animation=>animation.cancel());
-    node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
-     {duration:240,easing:'cubic-bezier(.22,1,.36,1)'});
+    motion.current.push(node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
+     {duration:280,easing:'cubic-bezier(.22,1,.36,1)'}));
    }
 
    // Render a text-only snapshot of the departing stop OVER the fixed card.
@@ -116,19 +117,18 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    ghost.append(name,numbers);
    card.appendChild(ghost);
    const departing=ghost.animate([
-    {opacity:1,transform:'scale(1)'},
-    {opacity:0,transform:'scale(.96)'}
-   ],{duration:180,easing:'ease-out'});
+    {opacity:1,transform:'translateY(0)'},
+    {opacity:0,transform:'translateY(-12px)'}
+   ],{duration:200,easing:'ease-in'});
+   motion.current.push(departing);
    departing.onfinish=()=>ghost.remove();
    departing.oncancel=()=>ghost.remove();
    for(const element of Array.from(card.children)){
     if(element===ghost)continue;
-    element.getAnimations?.().forEach(animation=>animation.cancel());
-    (element as HTMLElement).animate([
-     {opacity:0,transform:'scale(.985)'},
-     {opacity:0,transform:'scale(.985)',offset:.25},
-     {opacity:1,transform:'scale(1)'}
-    ],{duration:240,easing:'ease-out'});
+    motion.current.push((element as HTMLElement).animate([
+     {opacity:0,transform:'translateY(12px)'},
+     {opacity:1,transform:'translateY(0)'}
+    ],{duration:280,easing:'cubic-bezier(.22,1,.36,1)'}));
    }
   }
   previous.current=!valid||!current?null:{
@@ -137,6 +137,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    previousOffset:neutralClock?'—':signed(remaining)
   };
  },[currentIndex,tripId,stops,expanded,animate,terminalWaiting,neighbourIndex]);
+ useLayoutEffect(()=>()=>{motion.current.forEach(a=>a.cancel());motion.current=[];},[]);
  useLayoutEffect(()=>{if(previous.current)previous.current.previousOffset=neutralClock?'—':signed(remaining);},[remaining,neutralClock]);
  if(!current)return null;
  return <div className="boardStack mainStopBoard" ref={stack} role="group" aria-label="Zastávkový jízdní řád">
