@@ -90,10 +90,12 @@ export default function ApiDashboard(){
    </tbody></table></div>
    {filtered.length>limit&&<button className="quiet full" onClick={()=>setLimit(n=>n+50)}>Dalších 50</button>}
   </section>}
+  <details><summary>Testovací nástroje a export historie</summary><p className="hint">Export obsahuje lokální síťové statistiky, nikoliv API klíč nebo těla odpovědí.</p>
   <label>Označení testovacího scénáře<select value={scenario} onChange={e=>{setScenario(e.target.value);setNetworkAuditScenario(e.target.value);}}>{auditScenarios.map((value,i)=><option key={value} value={value}>{scenarioLabels[i]}</option>)}</select></label>
   <div className="apiActions"><button className="quiet" onClick={()=>void downloadNetworkAudit()}>Export celé historie JSON</button>
    <button className="quiet" onClick={async()=>{if(!window.confirm('Vymazat lokální historii API a denní souhrny?'))return;
     const ok=await clearNetworkAudit();setMessage(ok?'Historie vymazána.':'Paměť vymazána, trvalé úložiště se nepodařilo ověřit.');await refresh();}}>Vymazat historii</button>
   </div>{message&&<p role="status" className="hint">{message}</p>}
+ </details>
  </section>;
 }
