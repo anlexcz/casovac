@@ -51,3 +51,9 @@ test('failed 2xx payload, aborted attempt and rate-limited queue are distinct',a
  assert.equal(report.total.successes,0);assert.equal(report.total.rateLimited,0);assert.equal(report.total.rejected,1);
  assert.equal(report.total.p95,20);assert.ok(!JSON.stringify(report).includes('PRIVATE-ID'));
 });
+
+import {dashboardMetrics,emptyMetrics} from '../src/networkAuditModel.ts';
+test('dashboard rates distinguish HTTP outcomes from reuse and rejection',()=>{
+ assert.deepEqual(dashboardMetrics(emptyMetrics()),{successRate:null,reuseRate:null,reused:0,events:0});
+ assert.deepEqual(dashboardMetrics({...emptyMetrics(),http:10,successes:8,errors:1,aborted:1,cache:6,coalesced:4,rejected:2}),{successRate:80,reuseRate:50,reused:10,events:22});
+});
