@@ -265,7 +265,7 @@ export function useAppController(){
   handoffFallbackRef,recorder,setLastHandoff,setSelectedTrip,setManual,setExpanded,
   setFeatures,setLastSeen,setLastFetch,setQuery,setActive
  });
- const coreTracking=useCoreDutyTracking(trackedService,token);
+ const coreTracking=useCoreDutyTracking(trackedService,token,chosen??null);
  const coreCandidate=coreTracking.decision.candidate;
  const coreKey=trackedService?serviceKey(trackedService):null;
  // The normal per-line 20s poll remains the main data source. The slower
