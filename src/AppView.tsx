@@ -1,3 +1,4 @@
+import './mainScreen.css';
 import './settingsDisplay.css';
 import {useEffect,useRef,useState} from 'react';
 import StopNeighbourSheet from './StopNeighbourSheet';
@@ -97,13 +98,13 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   setNeighbourIndex(i);
  };
  return <main className="appShell">
-  <header className="topbar">
-   <div><h1>ČASOVAČ<span className="dot">.</span></h1></div>
+  <header className="topbar mainHeader">
+   <div className="mainBrand"><h1>ČASOVAČ<span className="dot">.</span></h1></div>
    <div className="headActions">
     <button className="headButton" type="button" onClick={()=>{resetLookup();setQuery(active?.[0]??'');setEditing(true);setError('');}} aria-label="Vybrat sledovaný spoj" title="Vybrat sledovaný spoj"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m15 5 4 4M4 20l4.8-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L4 20Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
-    <button className={'headButton '+(gpsWanted&&!gpsError&&gpsAge!==null&&gpsAge<=20?'gpsActive':'')} onClick={toggleGPS} aria-pressed={gpsWanted} aria-label={gpsWanted?'Vypnout GPS':'Zapnout GPS'} title={gpsError||pos.status}>⌖ <span>GPS</span></button>
+    <button className={'headButton gpsControl '+(gpsWanted&&!gpsError&&gpsAge!==null&&gpsAge<=20?'gpsActive':gpsWanted?'gpsPending':'')} onClick={toggleGPS} aria-pressed={gpsWanted} aria-label={gpsWanted?'Vypnout GPS':'Zapnout GPS'} title={gpsError||pos.status}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg><span>GPS</span></button>
     <div className="overflowWrap" ref={menuRef}>
-     <button ref={menuButtonRef} className="headButton overflowButton" type="button" aria-label="Hlavní menu" aria-expanded={menuOpen} aria-controls={menuOpen?'mainOverflowMenu':undefined} onClick={()=>setMenuOpen(v=>!v)}>⋮</button>
+     <button ref={menuButtonRef} className="headButton overflowButton" type="button" aria-label="Hlavní menu" aria-expanded={menuOpen} aria-controls={menuOpen?'mainOverflowMenu':undefined} onClick={()=>setMenuOpen(v=>!v)}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
      {menuOpen&&<nav id="mainOverflowMenu" className="overflowMenu settingsOverflow" aria-label="Hlavní menu">
       <button type="button" onClick={()=>{setMenuOpen(false);setSettings(true);}}><strong>Nastavení</strong><small>Vzhled, sledování a data</small></button>
       {debugEnabled&&<><div className="overflowSectionLabel">Technické nástroje</div><button type="button" onClick={()=>{setMenuOpen(false);setDiagnostics(true);}}><strong>Diagnostika</strong><small>Stav systému a statistiky API</small></button>
