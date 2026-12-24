@@ -257,8 +257,8 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <div className="settingsStorageInfo"><h4>Lokální data</h4><p className="hint">Uživatelské preference zůstávají v tomto prohlížeči. Síťová diagnostika uchovává detailní historii 24 hodin a denní souhrny 90 dní. Sběr probíhá i při vypnutém debug režimu.</p><p className="hint">Podrobnosti, export a mazání síťové historie jsou dostupné v diagnostice. Data se nesynchronizují mezi zařízeními.</p></div>
     </section>
     <section className="settingsGroup" aria-label="Pokročilé"><h3 className="settingsSectionHeading">Pokročilé</h3>
-    <label className="rememberOption"><input type="checkbox" checked={debugEnabled} onChange={e=>setDebugEnabled(e.target.checked)}/><span>Debug režim</span></label>
-    <p className="hint">Zobrazí Diagnostiku a RAWDEBUG v menu. Evidence API probíhá nezávisle na tomto nastavení.</p>
+    <label className="settingsToggle"><span><strong>Režim diagnostiky</strong><small>Zpřístupní technickou diagnostiku a RAWDEBUG v hlavním menu.</small></span><input type="checkbox" role="switch" checked={debugEnabled} onChange={e=>{const enabled=e.target.checked;setDebugEnabled(enabled);if(!enabled)setDiagnostics(false);}}/></label>
+    <p className="hint">Nemění sledování spojů, intervaly aktualizací ani sběr síťových statistik. Ruční korekce a exporty jsou dostupné v diagnostice.</p>
     </section>
     <section className="settingsGroup" aria-label="O aplikaci"><h3 className="settingsSectionHeading">O aplikaci</h3>
     <p className="hint">Časovač · sledování spojů PID. Jízdní řády GTFS a provozní údaje Golemio.</p>
