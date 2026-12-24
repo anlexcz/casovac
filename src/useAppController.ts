@@ -120,7 +120,7 @@ export function useAppController(){
  useEffect(()=>{if(rememberToken)save(TOKEN_KEY,token.trim());else save(TOKEN_KEY,'');},[rememberToken,token]);
 
 
- const {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
+ const {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore,peerRefresh}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
 
 
  const resolved=active?selectTrip(features,active[0],active[1],now,lastSeen?.vehicle):null;
@@ -193,7 +193,7 @@ export function useAppController(){
  const plannedReferenceStopId=String(path(chosen,'properties.last_position.next_stop.id')??'');
  const plannedHeadways=usePlannedHeadways({enabled:showHeadways&&!!active,
   tripId:planTripId,date:planDate,referenceStopId:plannedReferenceStopId,nowMs:now});
- const peerPositions=usePlannedPeerPositions({
+ const peerPositions=usePlannedPeerPositions({livePositionStore,peerRefresh,
   enabled:showHeadways&&!!active,planned:plannedHeadways.data,
   features,token:token.trim(),now,date:planDate
  });
