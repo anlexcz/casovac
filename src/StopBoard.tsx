@@ -1,4 +1,5 @@
 import {Fragment,useLayoutEffect,useRef} from 'react';
+import type {ReactNode} from 'react';
 import type {Stop} from './tripData';
 import {formatStopTime} from './tripData';
 import {chainBoard} from './chainStops';
@@ -6,6 +7,7 @@ import type {PlatformMarker} from './autoPlatformLifecycle.ts';
 
 type Props={
  stops:Stop[];index:number|null;tripId:string;remaining:number|null;terminalWaiting:boolean;
+ neighbourIndex?:number|null;neighbourContent?:ReactNode;
  connectionMarkers?:Record<number,PlatformMarker>;
  expanded:boolean;onExpand:()=>void;onOpenStop:(index:number)=>void;animate:boolean;neutralClock?:boolean;
  continuation:{line:string;order:string;stops:Stop[]}|null;
@@ -21,7 +23,7 @@ type Snapshot={
  trip:string;index:number;rects:Map<number,DOMRect>;
  previousName:string;previousTime:string;previousOffset:string;
 };
-export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={}}:Props){
+export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,expanded,onExpand,onOpenStop,animate,neutralClock=false,continuation,predecessor,activeLine,visualBoundary,connectionMarkers={},neighbourIndex=null,neighbourContent}:Props){
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
@@ -30,7 +32,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  const currentIndex=index===null?-1:board.offset+index;
  const valid=index!==null&&index>=0&&index<stops.length;
  const current=valid?allStops[currentIndex]?.stop:null;
- const end=expanded?allStops.length:Math.min(allStops.length,currentIndex+7);
+ const end=expanded?allStops.length:Math.min(allStops.length,Math.max(currentIndex+7,neighbourIndex===null?0:board.offset+neighbourIndex+1));
  const shown=valid?allStops.slice(currentIndex+1,end):[];
  const clock=neutralClock?'clockUnknown':terminalWaiting?'clockTerminal':remaining===null?'clockUnknown':remaining>0?'clockEarly':'clockReady';
  const marker=(kind:PlatformMarker|undefined)=>kind==='join'?
@@ -104,7 +106,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  if(!current)return null;
  return <div className="boardStack" ref={stack}>
   <div ref={activeCard} className={'activeDeparture '+clock+' sb-current-interactive'}
-   role="button" tabIndex={0} aria-label={'Zobrazit okolní spoje: '+current.name}
+   role="button" tabIndex={0} aria-expanded={neighbourIndex===index} aria-label={'Zobrazit okolní spoje: '+current.name}
    onClick={()=>onOpenStop(index!)}
    onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onOpenStop(index!);}}}>
    <span className="activeStopName">{current.name}{marker(connectionMarkers[index!])}</span>
@@ -113,6 +115,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     <time className="scheduledTime" aria-label="Čas podle jízdního řádu">{formatStopTime(current.departure||current.arrival)}</time>
    </span>
   </div>
+  {neighbourIndex===index&&neighbourContent}
   {shown.map(entry=>{
    const {stop,index:n,continuation:isNext,changeTo,localIndex}=entry;
    return <Fragment key={(isNext?'next-':'current-')+n}>
@@ -124,12 +127,13 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
        <time className="upcomingTime">{formatStopTime(stop.departure||stop.arrival)}</time>
       </div>
      ):(
-      <button type="button" className="upcomingButton" onClick={()=>onOpenStop(localIndex)} title={'Okolní spoje: '+stop.name}>
+      <button type="button" className="upcomingButton" aria-expanded={neighbourIndex===localIndex} onClick={()=>onOpenStop(localIndex)} title={'Okolní spoje: '+stop.name}>
        <span className="upcomingName">{stop.name}{marker(connectionMarkers[localIndex])}</span>
        <time className="upcomingTime">{formatStopTime(stop.departure||stop.arrival)}</time>
       </button>
      )}
     </div>
+    {!isNext&&neighbourIndex===localIndex&&neighbourContent}
    </Fragment>;
   })}
   {allStops.length-currentIndex-1>6&&<button type="button" className="moreStops" onClick={onExpand}>

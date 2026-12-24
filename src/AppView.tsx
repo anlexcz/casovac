@@ -84,7 +84,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   setNeighbourIndex(null);
   setPinnedAutoNeighbour(null);
  };
- const openStopSheet=(i:number)=>{setNeighbourIndex(i);};
+ const openStopSheet=(i:number)=>{if(sheetOpen&&sheetIndex===i)closeNeighbourSheet();else setNeighbourIndex(i);};
  const manualSheet=neighbourSettings.enabled&&neighbourIndex!==null&&!settings&&!diagnostics;
  const manualIdle=useNeighbourIdleTimeout(
   manualSheet,tripId+'|'+String(neighbourIndex),neighbourSettings.manualCloseSeconds,
@@ -186,6 +186,19 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     {highlightedStop&&displayedIndex!==null?
      <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={autoPlatformMarkers}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
+      neighbourIndex={sheetOpen?sheetIndex:null} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
+   stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
+   data={verifiedNeighbourData} updatedAt={verifiedNeighbourData?stopNeighbours.updatedAt:0}
+   colourOrder={neighbourSettings.colourOrder} tolerance={neighbourSettings.orderToleranceSeconds}
+   hysteresis={neighbourSettings.orderHysteresisSeconds}
+   loading={stopNeighbours.loading||autoOpen&&!verifiedNeighbourData} error={stopNeighbours.error}
+   liveIncomplete={stopNeighbours.liveIncomplete}
+   ownLine={visualLine} ownOrder={visualOrder}
+   ownVehicle={chosen?vehicleId(chosen):lastSeen?.vehicle??''}
+   remainingSeconds={manualSheet?manualIdle.remaining:null}
+   countdownTotalSeconds={neighbourSettings.manualCloseSeconds}
+   onInteraction={manualIdle.reset}
+   onClose={closeNeighbourSheet}/>:null}
       onOpenStop={openStopSheet} animate={manual===null&&!diagnostics} neutralClock={dataState.neutralClock}
       activeLine={active[0]} visualBoundary={atChainBoundary}
 
@@ -199,19 +212,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
       </div>}
     {highlightedStop&&!trip.serviceDate&&!trip.loading&&<p className="hint" role="status">{highlightedRemaining===null?'Provozní den spoje není ověřen – odpočet nedostupný.':'Provozní den spoje není ověřen – odpočet je odhad.'}</p>}
   </section>}
-  {active&&<StopNeighbourSheet open={sheetOpen}
-   stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
-   data={verifiedNeighbourData} updatedAt={verifiedNeighbourData?stopNeighbours.updatedAt:0}
-   colourOrder={neighbourSettings.colourOrder} tolerance={neighbourSettings.orderToleranceSeconds}
-   hysteresis={neighbourSettings.orderHysteresisSeconds}
-   loading={stopNeighbours.loading||autoOpen&&!verifiedNeighbourData} error={stopNeighbours.error}
-   liveIncomplete={stopNeighbours.liveIncomplete}
-   ownLine={visualLine} ownOrder={visualOrder}
-   ownVehicle={chosen?vehicleId(chosen):lastSeen?.vehicle??''}
-   remainingSeconds={manualSheet?manualIdle.remaining:null}
-   countdownTotalSeconds={neighbourSettings.manualCloseSeconds}
-   onInteraction={manualIdle.reset}
-   onClose={closeNeighbourSheet}/>}
+
   {!active&&<section className="panel emptyWelcome"><h2>Připraveno ke sledování</h2><p>Vyplň linku a pořadí. Časovač potom načte živé vozidlo a jízdní řád bez stahování GTFS souborů.</p></section>}
 
   {debugEnabled&&diagnostics&&<div className="diagnosticVisible"><div className="diagHeading"><h2>Diagnostika</h2><button onClick={()=>setDiagnostics(false)} className="quiet">Zavřít</button></div>
