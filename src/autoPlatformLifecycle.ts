@@ -23,7 +23,7 @@ export function approachPreviewSeconds(stops:Stop[],previousIndex:number,configu
  };
  const from=parse(departure),to=parse(arrival);
  const run=from!==null&&to!==null&&to>from?to-from:null;
- const dynamic=Math.max(12,Math.min(30,Math.round((run??80)*0.25)));
+ const dynamic=run!==null&&run<=30?30:run!==null&&run<60?Math.max(25,Math.round(run*0.75)):Math.max(20,Math.min(30,Math.round((run??80)*0.25)));
  return Math.min(Math.max(0,configuredLead),dynamic);
 }
 export function confirmedAtStop(e:StopEvidence,index:number):boolean{
@@ -46,7 +46,7 @@ export function pickAutoPlatform(args:{
  leadSeconds:number;prefetchOnly?:boolean;
 }):AutoPlatformTarget|null{
  const {stops,currentIndex,entries,stopMap,evidence,remainingToCurrent,remainingToTarget,leadSeconds,mode='important',prefetchOnly=false}=args;
- if(mode==='off'||currentIndex===null||currentIndex<0)return null;
+ if(mode==='off'||currentIndex===null||currentIndex<0||(!prefetchOnly&&!evidence.fresh))return null;
  const eligible=new Map<number,AutoPlatformTarget>();
  for(const [sequence,physicalId,kind] of entries){
   if(!['mixed-confirmed','mixed-platform','tram-branch-confirmed','tram-route-set','shared-platform'].includes(kind))continue;
@@ -68,6 +68,10 @@ export function pickAutoPlatform(args:{
   // until real departure, but do not create a fresh panel late.
   if(confirmedAtStop(evidence,target.index))continue;
   const preview=approachPreviewSeconds(stops,previous,leadSeconds);
+  if(previous===currentIndex+1&&remainingToCurrent!==null&&remainingToCurrent>=0){
+   const eta=remainingToTarget(previous);
+   if(eta!==null&&eta>=0&&eta<=preview)return target;
+  }
   if(previous===currentIndex&&remainingToCurrent!==null&&
    remainingToCurrent<=preview&&remainingToCurrent>=-15)return target;
   // Display index may already point at target while approaching it;

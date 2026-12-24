@@ -90,7 +90,7 @@ export function useStopNeighbours(args:{
  const panelActive=args.panelActive??false;
  const prefetchActive=args.prefetchActive??true;
  const enabled=configured&&(panelActive||prefetchActive);
- const index=requestedIndex??currentIndex;
+ const index=requestedIndex;
  const stop=index===null?null:stops[index]??null;
  const date=validServiceDate(staticDate)?staticDate:'';
  const liveDate=pragueDate(now);
@@ -144,7 +144,7 @@ export function useStopNeighbours(args:{
  // short, sequential, low-priority warmup resolves only the next THREE stop
  // occurrences before the tram reaches them. No speculative full-day scan.
  useEffect(()=>{
-  if(!enabled||!token||!ownFeature||!ownTripId||ownTripId==='—'||
+  if(!enabled||!prefetchActive||!token||!ownFeature||!ownTripId||ownTripId==='—'||
    currentIndex===null||!stops.length)return;
   let active=true;const controller=new AbortController();
   const upcoming=stops.slice(currentIndex+1,currentIndex+1+UPCOMING_STOP_COUNT)
@@ -186,7 +186,7 @@ export function useStopNeighbours(args:{
    })();
   },1500);
   return()=>{active=false;controller.abort();window.clearTimeout(timer);};
- },[enabled,token,ownTripId,date,currentIndex,stops,!!ownFeature]);
+ },[enabled,prefetchActive,token,ownTripId,date,currentIndex,stops,!!ownFeature]);
  // A stop advance starts a new 60-second refresh cycle. A further advance
  // within that minute restarts it; do not align requests to wall-clock minutes.
  const [refreshCycle,setRefreshCycle]=useState(0);
@@ -315,9 +315,9 @@ export function useStopNeighbours(args:{
  // Static departures and a bounded shared LIVE snapshot for four future stops.
  // A preview two stops ahead must open from warm data, not a new batch.
  useEffect(()=>{
-  if(!enabled||!token||!date||currentIndex===null||!stops.length)return;
+  if(!enabled||!prefetchActive||!token||!date||currentIndex===null||!stops.length)return;
   let alive=true;const controller=new AbortController();
-  const upcoming=stops.slice(currentIndex,currentIndex+1+UPCOMING_STOP_COUNT).filter(s=>!!s.id);
+  const upcoming=stops.slice(currentIndex+1,currentIndex+1+UPCOMING_STOP_COUNT).filter(s=>!!s.id);
   const timer=window.setTimeout(()=>{
    void (async()=>{
     const boards=await Promise.all(upcoming.map(async item=>{
@@ -355,7 +355,7 @@ export function useStopNeighbours(args:{
   },350);
   return()=>{alive=false;controller.abort();window.clearTimeout(timer);};
  // A fresh minute updates the bounded LIVE subset; static boards stay cached.
- },[enabled,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'']);
+ },[enabled,prefetchActive,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'']);
 
  // Build ONE enrichment snapshot per platform/refresh rather than
  // progressively re-rendering after every route's individual API response.
