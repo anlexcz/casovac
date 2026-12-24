@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from 'react';
+import {scrub} from './recorder';
 
 /**
  * In-memory, token-free diagnostics for the stop-neighbour loader.
@@ -29,7 +30,8 @@ const MAX_EVENTS=80;
 let snapshot:NeighbourDiagnosticSnapshot={events:[]};
 const listeners=new Set<()=>void>();
 export function recordNeighbourDiagnostic(event:NeighbourDiagnosticEvent):void{
- snapshot={events:[...snapshot.events,event].slice(-MAX_EVENTS)};
+ const safe=scrub(event) as NeighbourDiagnosticEvent;
+ snapshot={events:[...snapshot.events,safe].slice(-MAX_EVENTS)};
  for(const notify of listeners)notify();
 }
 function subscribe(listener:()=>void){
@@ -158,7 +160,7 @@ export function downloadNeighbourDiagnostics():void{
   schema:'casovac-neighbours-diagnostics-v1',
   exportedAt:new Date().toISOString(),
   privacy:'No API token, request headers, raw position coordinates or phone GPS are captured.',
-  events:snapshot.events
+  events:scrub(snapshot.events)
  };
  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
  const a=document.createElement('a');
