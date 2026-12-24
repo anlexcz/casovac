@@ -1,3 +1,4 @@
+import './diagnosticDashboard.css';
 import type {useCoreDutyTracking} from './useCoreDutyTracking';
 import type {TrackedService} from './trackedService';
 import type {RemoteProgress} from './remoteProgress';
