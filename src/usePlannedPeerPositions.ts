@@ -57,7 +57,8 @@ export function usePlannedPeerPositions(args:{
  // Never map an unrelated vehicle solely because it has a successor trip ID.
  const known=useRef<Map<string,string>>(new Map());
  const anchorDay=useRef('');
- if(anchorDay.current!==date){known.current.clear();anchorDay.current=date;}
+ const anchorScope=JSON.stringify([date,token]);
+ if(anchorDay.current!==anchorScope){known.current.clear();anchorDay.current=anchorScope;}
  useEffect(()=>{
   if(!key){setCandidates({key:'',ahead:[],behind:[],verified:false});return;}
   let alive=true;
@@ -110,6 +111,7 @@ export function usePlannedPeerPositions(args:{
   // exact trips, including a successor that crossed a route boundary.
   const refresh=async()=>{
   if(!alive)return;
+  const generation=livePositionStore.captureGeneration();
   const missing=distinct.filter(p=>!unique(livePositionStore.trip({date:p.date,tripId:p.tripId,line:p.line,startInstants:p.startInstants??[]}),p.tripId,p.line,Date.now(),p.startInstants));
   setRemote(old=>({key,values:old.key===key?old.values:[],updatedAt:old.key===key?old.updatedAt:0,loading:!!missing.length}));
   if(!missing.length){
@@ -128,6 +130,7 @@ export function usePlannedPeerPositions(args:{
    // The shared store rejects older origin timestamps and preserves missing
    // observations for 180s without pretending they are LIVE after 90s.
    const received=Date.now();
+   livePositionStore.ingest(generation,values.filter((v):v is Feature=>v!==null),received);
    missing.forEach((job,i)=>{const f=values[i];if(f)vehicleObservations.observe(job.date,f,received);});
    setRemote(old=>({key,values:[...new Map([
     ...(old.key===key?old.values:[]),
