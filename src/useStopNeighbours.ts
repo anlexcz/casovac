@@ -357,7 +357,7 @@ export function useStopNeighbours(args:{
     const needed=lines.filter(line=>line!==ownLine&&
      (!vehicleCache.has(line)||Date.now()-vehicleCache.get(line)!.at>=VEHICLE_TTL)).slice(0,8);
     for(let i=0;i<needed.length&&alive;i+=3){
-     const batch=needed.slice(i,i+3);
+     const batch=needed.slice(i,i+3).filter(line=>!vehicleCache.has(line)||Date.now()-vehicleCache.get(line)!.at>=VEHICLE_TTL);
      await Promise.all(batch.map(async line=>{
       try{
        const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
@@ -431,9 +431,12 @@ export function useStopNeighbours(args:{
      const context={stopId:selectedStopId,stopName:stop?.name??'',
       tripId:ownTripId,endpoint:'/v2/vehiclepositions · routeShortName='+line};
      try{
+      const recent=vehicleCache.get(line);
+      if(manualCycle.current!==refreshCycle&&recent&&Date.now()-recent.at<(panelActive?interval:VEHICLE_TTL))return recent.features;
       const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
       url.searchParams.set('routeShortName',line);
       url.searchParams.set('limit','1000');
+      url.searchParams.set('includeNotTracking','true');
       const response=await golemioJson<unknown>(url.toString(),token,manualCycle.current===refreshCycle?0:panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualVehicles':'neighbourVehicles'});
       if(!active)return [] as Feature[];
       const fetched=collectFeatures(response);
