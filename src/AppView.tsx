@@ -198,7 +198,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    data={verifiedNeighbourData} updatedAt={verifiedNeighbourData?stopNeighbours.updatedAt:0}
    colourOrder={neighbourSettings.colourOrder} tolerance={neighbourSettings.orderToleranceSeconds}
    hysteresis={neighbourSettings.orderHysteresisSeconds}
-   loading={stopNeighbours.loading||autoOpen&&!verifiedNeighbourData} error={stopNeighbours.error}
+   loading={stopNeighbours.loading||autoOpen&&!verifiedNeighbourData} error={stopNeighbours.error} onRefresh={stopNeighbours.refresh}
    liveIncomplete={stopNeighbours.liveIncomplete}
    ownLine={visualLine} ownOrder={visualOrder}
    ownVehicle={chosen?vehicleId(chosen):lastSeen?.vehicle??''}

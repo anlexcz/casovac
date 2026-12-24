@@ -1,14 +1,14 @@
 import {freshFeature,observationTimestamp} from './telemetry.ts';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import type {Feature} from './featureUtils.ts';
 import {path,selectedTripId,routeOf} from './featureUtils.ts';
 import type {Stop} from './tripData.ts';
 import {parseStops} from './tripData.ts';
 import {resolveNeighbourStops} from './neighbourStatic.ts';
-import {validServiceDate,pragueDate,gtfsSeconds} from './serviceClock.ts';
+import {validServiceDate,pragueDate,gtfsSeconds,countdownSeconds} from './serviceClock.ts';
 import {scheduledTripStart} from './tripServiceDate.ts';
 import {golemioJson} from './golemioClient.ts';
-import {NEIGHBOUR_POLL_MS,NEIGHBOUR_RETAIN_MS,UPCOMING_STOP_COUNT} from './pollingCadence.ts';
+import {NEIGHBOUR_POLL_MS,NEIGHBOUR_RETAIN_MS,UPCOMING_STOP_COUNT,neighbourPollMs} from './pollingCadence.ts';
 import type {NeighbourSettings} from './stopNeighbours.ts';
 import {departureBoardUrl,parseNeighbourBoard,boardTripKey,boardIsOwnTrip,boardLiveFeature} from './stopNeighbourBoard.ts';
 import {staticNeighbourBoard} from './staticNeighbourBoard.ts';
@@ -84,9 +84,12 @@ const featureKey=(feature:Feature)=>JSON.stringify([selectedTripId(feature),sche
 export function useStopNeighbours(args:{
  enabled:boolean;token:string;now:number;ownFeature:Feature|null;rawTrip?:unknown;
  ownTripId:string;stops:Stop[];currentIndex:number|null;staticDate?:string;
- requestedIndex:number|null;settings:NeighbourSettings;knownFeatures:Feature[];
+ panelActive?:boolean;prefetchActive?:boolean;requestedIndex:number|null;settings:NeighbourSettings;knownFeatures:Feature[];
 }){
- const {enabled,token,now,ownFeature,ownTripId,stops,currentIndex,requestedIndex,settings,knownFeatures,staticDate}=args;
+ const {enabled:configured,token,now,ownFeature,ownTripId,stops,currentIndex,requestedIndex,settings,knownFeatures,staticDate}=args;
+ const panelActive=args.panelActive??false;
+ const prefetchActive=args.prefetchActive??true;
+ const enabled=configured&&(panelActive||prefetchActive);
  const index=requestedIndex??currentIndex;
  const stop=index===null?null:stops[index]??null;
  const date=validServiceDate(staticDate)?staticDate:'';
@@ -187,13 +190,27 @@ export function useStopNeighbours(args:{
  // A stop advance starts a new 60-second refresh cycle. A further advance
  // within that minute restarts it; do not align requests to wall-clock minutes.
  const [refreshCycle,setRefreshCycle]=useState(0);
+ const manualCycle=useRef(-1);
+ const busy=useRef(false);
+ const lastRefresh=useRef(0);
+ const eta=stop?countdownSeconds(stop.arrival||stop.departure,now,date):null;
+ const delayRaw=path(ownFeature,'properties.last_position.delay.actual');
+ const interval=neighbourPollMs(eta===null?null:eta+(freshFeature(ownFeature,now)&&typeof delayRaw==='number'?delayRaw:0));
+ const requestRefresh=(manual=false)=>{
+  if(!enabled||busy.current)return;
+  busy.current=true;
+  lastRefresh.current=Date.now();
+  setRefreshCycle(v=>{if(manual)manualCycle.current=v+1;return v+1;});
+ };
  useEffect(()=>{
-  if(!enabled||currentIndex===null||!ownTripId||ownTripId==='—')return;
-  setRefreshCycle(v=>v+1);
-  const timer=window.setInterval(()=>setRefreshCycle(v=>v+1),NEIGHBOUR_POLL_MS);
+  if(!enabled||!panelActive)return;
+  const timer=window.setInterval(()=>{
+   if(Date.now()-lastRefresh.current>=interval)requestRefresh();
+  },1000);
   return()=>window.clearInterval(timer);
- },[enabled,currentIndex,ownTripId,date]);
+ },[enabled,panelActive,interval,key]);
  const [boardState,setBoardState]=useState<BoardState>(EMPTY);
+ const [livePending,setLivePending]=useState(false);
  const [live,setLive]=useState<FeatureState>({key:'',features:[],complete:false,failed:false});
  const [detail,setDetail]=useState<DetailState>({key:'',stops:new Map(),complete:false});
  const cached=boardCache.get(boardId(date||'online:'+liveDate,selectedStopId,stop?.arrival||stop?.departure||''));
@@ -245,6 +262,7 @@ export function useStopNeighbours(args:{
   let valid=true;const controller=new AbortController();
   const old=boardCache.get(boardId(date||'online:'+liveDate,selectedStopId,stop?.arrival||stop?.departure||''));
   const started=Date.now();
+  lastRefresh.current=started;
   const context={stopId:selectedStopId,stopName:stop?.name??'',tripId:ownTripId,
    endpoint:'PID GTFS getDepartures / Golemio fallback'};
   recordNeighbourDiagnostic({
@@ -259,7 +277,7 @@ export function useStopNeighbours(args:{
   }));
   const ownSeconds=gtfsSeconds(stop?.arrival||stop?.departure||'');
   const fallback=()=>token?
-   golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,60000,'medium',{signal:controller.signal,source:'neighbourBoard'}):
+   golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,manualCycle.current===refreshCycle?0:panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualBoard':'neighbourBoard'}):
    Promise.reject(Error('Bez statického PID GTFS nelze načíst odjezdy bez API klíče.'));
   const source=ownSeconds===null||!date?fallback():
    staticNeighbourBoard(selectedStopId,date,ownSeconds).catch(fallback);
@@ -337,7 +355,7 @@ export function useStopNeighbours(args:{
   },350);
   return()=>{alive=false;controller.abort();window.clearTimeout(timer);};
  // A fresh minute updates the bounded LIVE subset; static boards stay cached.
- },[enabled,token,ownTripId,date,currentIndex,stops,refreshCycle,ownFeature?routeOf(ownFeature):'']);
+ },[enabled,token,ownTripId,date,currentIndex,stops,ownFeature?routeOf(ownFeature):'']);
 
  // Build ONE enrichment snapshot per platform/refresh rather than
  // progressively re-rendering after every route's individual API response.
@@ -356,9 +374,9 @@ export function useStopNeighbours(args:{
   .map(d=>d.route?.short_name??'').filter(Boolean)).size;
  const liveIncomplete=!token||allRouteCount>routes.length||(live.key===key&&live.failed);
  useEffect(()=>{
-  if(!enabled||!readyBoard)return;
-  if(!token){setLive({key,features:[],complete:true,failed:true});return;}
-  if(!routes.length){setLive({key,features:knownFeatures,complete:true,failed:false});return;}
+  if(!enabled||!readyBoard){setLivePending(false);return;}
+  if(!token){setLivePending(false);setLive({key,features:[],complete:true,failed:true});return;}
+  if(!routes.length){setLivePending(false);setLive({key,features:knownFeatures,complete:true,failed:false});return;}
   let active=true;const controller=new AbortController();
   const ownLine=ownFeature?routeOf(ownFeature):'';
   const initial=new Map(knownFeatures.map(f=>[featureKey(f),f]));
@@ -372,12 +390,13 @@ export function useStopNeighbours(args:{
      if(id&&id!=='—')initial.set(featureKey(feature),feature);
     }
    }
-   if(!cache||Date.now()-cache.at>=VEHICLE_TTL)toFetch.push(line);
+   if(!cache||Date.now()-cache.at>=(panelActive?interval:VEHICLE_TTL)||manualCycle.current===refreshCycle)toFetch.push(line);
   }
   // Preserve a completed snapshot while a replacement is pending; old
   // observations are individually rejected as LIVE by origin_timestamp.
   setLive(old=>({key,features:[...initial.values()],
    complete:!toFetch.length||(old.key===key&&old.complete),failed:false}));
+  setLivePending(!!toFetch.length);
   if(!toFetch.length)return;
   // Requests are bounded to three concurrent routes and published as a
   // single complete snapshot. Late individual responses only warm the
@@ -394,7 +413,7 @@ export function useStopNeighbours(args:{
       const url=new URL('https://api.golemio.cz/v2/vehiclepositions');
       url.searchParams.set('routeShortName',line);
       url.searchParams.set('limit','1000');
-      const response=await golemioJson<unknown>(url.toString(),token,60000,'medium',{signal:controller.signal,source:'neighbourVehicles'});
+      const response=await golemioJson<unknown>(url.toString(),token,manualCycle.current===refreshCycle?0:panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualVehicles':'neighbourVehicles'});
       if(!active)return [] as Feature[];
       const fetched=collectFeatures(response);
       // HTTP 200 with no matching vehicles does not prove previously seen
@@ -421,7 +440,7 @@ export function useStopNeighbours(args:{
      if(id&&id!=='—')initial.set(featureKey(feature),feature);
     }
    }
-   if(active)setLive({key,features:[...initial.values()],complete:true,failed});
+   if(active){setLive({key,features:[...initial.values()],complete:true,failed});setLivePending(false);}
   })();
   return()=>{active=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -546,8 +565,10 @@ export function useStopNeighbours(args:{
   }
  }
  const activeState=boardState.key===key?boardState:null;
- return {result,gate,probeDepartureBoard,complete,liveIncomplete,
-  loading:!!activeState?.loading&&!readyBoard||!!readyBoard&&!complete,
+ const refreshing=!!activeState?.loading||livePending||!!readyBoard&&!complete;
+ busy.current=refreshing;
+ return {result,gate,probeDepartureBoard,complete,liveIncomplete,refresh:()=>requestRefresh(true),
+  loading:refreshing,
   error:activeState?.error||(liveIncomplete?'Část živých poloh není dostupná.':''),
   updatedAt:activeState?.at??cached?.at??0};
 }
