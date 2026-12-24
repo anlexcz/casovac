@@ -9,6 +9,8 @@ const time=(s:string)=>new Date(s).toLocaleTimeString('cs-CZ',{timeZone:'Europe/
 const scenarioLabels=['Běžné použití','Spuštění sledování','15 minut sledování','Řetězená linka','Výběr spoje','Okolní odjezdy','Pozadí / návrat','Výpadek API','Jiný režim'];
 
 export default function ApiDashboard(){
+ const [page,setPage]=useState<'overview'|'days'|'groups'|'events'>('overview');
+ const [endpoint,setEndpoint]=useState('all');
  const [report,setReport]=useState<NetworkAuditReport|null>(null);
  const [source,setSource]=useState('all'),[kind,setKind]=useState('all'),[status,setStatus]=useState('all');
  const [limit,setLimit]=useState(50),[message,setMessage]=useState('');
@@ -25,10 +27,11 @@ export default function ApiDashboard(){
  const daily=dashboardMetrics(today);
  const percent=(n:number|null)=>n===null?'—':n.toLocaleString('cs-CZ',{maximumFractionDigits:1})+' %';
  const filtered=useMemo(()=>(report?.events??[]).filter(event=>
-  (source==='all'||event.source===source)&&(kind==='all'||event.kind===kind)&&
+  (endpoint==='all'||event.endpoint===endpoint)&&(source==='all'||event.source===source)&&(kind==='all'||event.kind===kind)&&
   (status==='all'||status==='error'&&event.outcome==='error'||status==='aborted'&&event.outcome==='aborted'||
-   status==='success'&&event.outcome==='success'||status==='429'&&event.status===429)).slice().reverse(),[report,source,kind,status]);
+   status==='success'&&event.outcome==='success'||status==='429'&&event.status===429)).slice().reverse(),[report,source,kind,status,endpoint]);
  const sourceOptions=useMemo(()=>[...new Set(report?.events.map(event=>event.source)??[])].sort(),[report]);
+ const endpointOptions=useMemo(()=>[...new Set(report?.events.map(event=>event.endpoint)??[])].sort(),[report]);
  const lastWeek=(report?.days??[]).slice(0,7).reverse();
  const maxDay=Math.max(1,...lastWeek.map(x=>x.http));
  return <section className="panel apiDashboard" aria-label="Golemio – síťový monitoring">
@@ -36,6 +39,8 @@ export default function ApiDashboard(){
   <p className="hint">Pouze tento prohlížeč · den dle Europe/Prague · globální kvóta klíče není dostupná.</p>
   {!report?<p role="status">Načítám místní historii…</p>:report.storage!=='persistent'?
    <p role="status" className="warn">Úložiště není plně dostupné. Část historie může chybět; neuložené údaje jsou pouze v paměti.</p>:null}
+  <nav aria-label="Přehledy Golemio" className="apiActions">{(['overview','days','groups','events'] as const).map((id,i)=><button type="button" key={id} className="quiet" aria-pressed={page===id} onClick={()=>setPage(id)}>{['Přehled','Denní historie','Podle účelu','Požadavky'][i]}</button>)}</nav>
+  {page==='overview'&&<>
   <h3>Dnes · místní spotřeba</h3>
   <div className="apiKpis"><div><small>Úspěšnost HTTP</small><strong>{percent(daily.successRate)}</strong></div><div><small>Využití cache / sloučení</small><strong>{percent(daily.reuseRate)}</strong></div><div><small>Události bez dalšího HTTP</small><strong>{fmt(daily.reused)}</strong></div><div><small>Všechny evidované události</small><strong>{fmt(daily.events)}</strong></div></div>
   <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Využití cache a sloučení = jejich podíl mezi HTTP, cache a sloučenými událostmi; odmítnuté se do tohoto podílu nepočítají.</p>
@@ -59,29 +64,32 @@ export default function ApiDashboard(){
   {lastWeek.length>0&&<div className="apiChart" aria-label="Denní HTTP pokusy, posledních sedm zaznamenaných dní">
    {lastWeek.map(day=><div key={day.day} className="apiBarRow"><span>{day.day.slice(5)}</span><div className="apiBarTrack"><span style={{width:100*day.http/maxDay+'%'}}/></div><b>{fmt(day.http)}</b></div>)}
   </div>}
-  <details><summary>Denní souhrny · 90 dní</summary>
+  </>}
+  {page==='days'&&<section aria-label="Denní historie"><h3>Denní souhrny · 90 dní</h3>
    <div className="apiTableWrap"><table><thead><tr><th>Den</th><th>HTTP</th><th>OK</th><th>Chyby</th><th>429</th><th>Cache</th><th>Slouč.</th><th>Ø ms</th></tr></thead><tbody>
     {report?.days.map(day=><tr key={day.day}><td>{day.day}</td><td>{fmt(day.http)}</td><td>{fmt(day.successes)}</td><td>{fmt(day.errors)}</td><td>{fmt(day.rateLimited)}</td><td>{fmt(day.cache)}</td><td>{fmt(day.coalesced)}</td><td>{fmt(day.timed?Math.round(day.totalMs/day.timed):null)}</td></tr>)}
    </tbody></table></div>
    {!report?.days.length&&<p className="hint">Zatím žádné záznamy.</p>}
-  </details>
-  <details><summary>Agregace podle účelu a endpointu · 24 h</summary>
+  </section>}
+  {page==='groups'&&<section aria-label="Agregace"><h3>Agregace podle účelu a endpointu · 24 h</h3>
    <div className="apiTableWrap"><table><thead><tr><th>Účel / endpoint</th><th>HTTP</th><th>Chyby</th><th>Cache</th><th>Slouč.</th><th>P95 ms</th></tr></thead><tbody>
     {report?.summary.map(row=><tr key={row.scenario+'|'+row.source+'|'+row.endpoint}><td>{row.source}<small>{row.endpoint} · {row.scenario}</small></td><td>{fmt(row.http)}</td><td>{fmt(row.errors)}</td><td>{fmt(row.cache)}</td><td>{fmt(row.coalesced)}</td><td>{fmt(row.p95)}</td></tr>)}
    </tbody></table></div>
-  </details>
-  <details><summary>Historie jednotlivých událostí · 24 h</summary>
+  </section>}
+  {page==='events'&&<section aria-label="Historie požadavků"><h3>Historie jednotlivých událostí · 24 h</h3>
    <div className="apiFilters">
+    <label>Endpoint<select value={endpoint} onChange={e=>{setEndpoint(e.target.value);setLimit(50);}}><option value="all">Všechny</option>{endpointOptions.map(value=><option key={value}>{value}</option>)}</select></label>
     <label>Účel<select value={source} onChange={e=>{setSource(e.target.value);setLimit(50);}}><option value="all">Všechny</option>{sourceOptions.map(value=><option key={value}>{value}</option>)}</select></label>
     <label>Typ<select value={kind} onChange={e=>{setKind(e.target.value);setLimit(50);}}><option value="all">Všechny</option><option value="http">HTTP</option><option value="cache">Cache</option><option value="coalesced">Sloučené</option><option value="rejected">Odmítnuté</option></select></label>
     <label>Výsledek<select value={status} onChange={e=>{setStatus(e.target.value);setLimit(50);}}><option value="all">Všechny</option><option value="success">Úspěšné HTTP</option><option value="error">Chyby HTTP</option><option value="aborted">Zrušené HTTP</option><option value="429">429</option></select></label>
    </div>
+   <button className="quiet" onClick={()=>{setSource('all');setEndpoint('all');setKind('all');setStatus('all');setLimit(50);}}>Zrušit filtry</button>
    <p className="hint">{fmt(filtered.length)} událostí</p>
    <div className="apiTableWrap"><table><thead><tr><th>Čas</th><th>Účel / endpoint</th><th>Typ / výsledek</th><th>HTTP</th><th>ms</th></tr></thead><tbody>
     {filtered.slice(0,limit).map((event,i)=><tr key={event.at+'|'+i}><td>{time(event.at)}</td><td>{event.source}<small>{event.endpoint}</small></td><td>{event.kind}<small>{event.outcome??''}</small></td><td>{event.status??'—'}</td><td>{fmt(event.durationMs)}</td></tr>)}
    </tbody></table></div>
    {filtered.length>limit&&<button className="quiet full" onClick={()=>setLimit(n=>n+50)}>Dalších 50</button>}
-  </details>
+  </section>}
   <label>Označení testovacího scénáře<select value={scenario} onChange={e=>{setScenario(e.target.value);setNetworkAuditScenario(e.target.value);}}>{auditScenarios.map((value,i)=><option key={value} value={value}>{scenarioLabels[i]}</option>)}</select></label>
   <div className="apiActions"><button className="quiet" onClick={()=>void downloadNetworkAudit()}>Export celé historie JSON</button>
    <button className="quiet" onClick={async()=>{if(!window.confirm('Vymazat lokální historii API a denní souhrny?'))return;
