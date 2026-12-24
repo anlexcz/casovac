@@ -241,16 +241,13 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <p className="hint">Preference se ukládají v tomto prohlížeči.</p>
     </section>
     <section className="settingsGroup" aria-label="Sledování"><h3 className="settingsSectionHeading">Sledování</h3>
-    <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.enabled}
-     onChange={e=>updateNeighbourSettings({enabled:e.target.checked})}/>
-     <span>Zobrazovat okolní spoje u zastávek</span></label>
-    <label htmlFor="neighbourAuto">Automatické rozbalení</label>
-    <select id="neighbourAuto" value={neighbourSettings.mode}
-     onChange={e=>updateNeighbourSettings({mode:e.target.value as typeof neighbourSettings.mode})}>
-     <option value="off">Vypnuto – pouze ručně</option>
-     <option value="important">Významné zastávky – nové setkání</option>
-     <option value="all">Všechny sdílené zastávky</option>
-    </select>
+    <label className="settingsToggle"><span><strong>Okolní spoje</strong><small>Zobrazovat spoje na stejné nástupní hraně v rozmezí ±2 minut od očekávaného průjezdu.</small></span><input type="checkbox" role="switch" checked={neighbourSettings.enabled} onChange={e=>updateNeighbourSettings({enabled:e.target.checked})}/></label>
+    <fieldset className="settingsModes" disabled={!neighbourSettings.enabled}>
+     <legend>Automatické rozbalení</legend>
+     {([{mode:'off',title:'Pouze ručně',description:'Seznam otevřeš klepnutím na zastávku.'},{mode:'important',title:'Významné zastávky',description:'Automaticky při očekávaném novém setkání s jiným spojem.'},{mode:'all',title:'Všechny sdílené zastávky',description:'Automaticky na sdílených nástupních hranách.'}] as const).map(option=><label className="settingsToggle" key={option.mode}><span><strong>{option.title}</strong><small>{option.description}</small></span><input type="radio" name="neighbourAutoMode" checked={neighbourSettings.mode===option.mode} onChange={()=>updateNeighbourSettings({mode:option.mode})}/></label>)}
+    </fieldset>
+    {!neighbourSettings.enabled&&<p className="hint">Režim rozbalování zůstane uložený a použije se po opětovném zapnutí okolních spojů.</p>}
+    <p className="hint">Automatické rozbalení závisí na dostupných datech a potvrzeném postupu spoje.</p>
     </section>
     <section className="settingsGroup" aria-label="Data a úložiště"><h3 className="settingsSectionHeading">Data a úložiště</h3>
     <label htmlFor="token">GOLEMIO API KLÍČ</label>
