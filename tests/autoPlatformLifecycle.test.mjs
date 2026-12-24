@@ -113,3 +113,10 @@ test('short predecessor segment can preview one stop earlier',()=>{
  const short=[{...stops[0],departure:'10:00:00'},{...stops[1],arrival:'10:00:20'},stops[2]];
  assert.equal(pick({stops:short,currentIndex:0,remainingToCurrent:5,remainingToTarget:i=>i===1?25:60})?.index,2);
 });
+
+test('prefetch advances to next verified candidate after negative relevance decision',()=>{
+ const candidates=[[3,'P/C','shared-platform',[]],[4,'P/D','mixed-platform',[]]];
+ assert.equal(pick({entries:candidates,prefetchOnly:true})?.index,2);
+ assert.equal(pick({entries:candidates,prefetchOnly:true,excludedIndices:new Set([2])})?.index,3);
+ assert.equal(pick({entries:candidates,prefetchOnly:true,excludedIndices:new Set([2,3])}),null);
+});

@@ -43,7 +43,7 @@ export function pickAutoPlatform(args:{
  stops:Stop[];currentIndex:number|null;
  entries:PidPlatformEncounter[];stopMap:Readonly<Record<string,string>>;mode?:'off'|'important'|'all';
  evidence:StopEvidence;remainingToCurrent:number|null;remainingToTarget:(index:number)=>number|null;
- leadSeconds:number;prefetchOnly?:boolean;
+ leadSeconds:number;prefetchOnly?:boolean;excludedIndices?:ReadonlySet<number>;
 }):AutoPlatformTarget|null{
  const {stops,currentIndex,entries,stopMap,evidence,remainingToCurrent,remainingToTarget,leadSeconds,mode='important',prefetchOnly=false}=args;
  if(mode==='off'||currentIndex===null||currentIndex<0||(!prefetchOnly&&!evidence.fresh))return null;
@@ -56,7 +56,7 @@ export function pickAutoPlatform(args:{
  }
  for(const target of [...eligible.values()].sort((a,b)=>a.index-b.index)){
   const previous=target.index-1;
-  if(confirmedBeyondStop(evidence,target.index))continue;
+  if(args.excludedIndices?.has(target.index)||confirmedBeyondStop(evidence,target.index))continue;
   // Prefetch the nearest relevant target (at most three stops ahead) well
   // before opening. Novelty requires complete trip sequences, not just LIVE.
   if(prefetchOnly){
