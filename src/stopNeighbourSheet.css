@@ -85,3 +85,18 @@ button.sn-sheet-refresh:disabled{cursor:default}
 .mainStopBoard .sn-legend small{display:block;padding:0 8px 8px;line-height:1.4}
 
 .mainStopBoard .sn-sheet{position:relative}.mainStopBoard .sn-sheet-timer{left:0;right:0}
+
+/* CAS-12h.4 — flat rows aligned with the stop card. */
+.mainStopBoard .sn-sheet-body{padding:0}
+.mainStopBoard .sn-sheet .sn-row{grid-template-columns:16px max-content minmax(0,1fr) max-content 5ch;gap:6px;min-height:36px;padding:4px 8px}
+.mainStopBoard .sn-sheet .sn-badge,.mainStopBoard .sn-sheet .sn-own .sn-badge{background:transparent;border:0;padding:0;font-size:15px;font-weight:400;white-space:nowrap}
+.mainStopBoard .sn-sheet .sn-badge strong{font-weight:750}
+.mainStopBoard .sn-sheet .sn-vehicle{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mainStopBoard .sn-sheet .sn-delay{flex-wrap:nowrap;align-items:center;gap:4px}
+.mainStopBoard .sn-sheet .sn-time{font-size:15px;font-weight:650}
+#root .sn-source-dot{display:inline-block;width:6px;height:6px;flex:0 0 6px;border-radius:50%!important;background:#89939e}
+#root .sn-source-dot.sn-source-fresh{background:#35ca91}
+#root .sn-source-dot.sn-source-last-known{background:#ecac43}
+.mainStopBoard .sn-sheet .sn-fixed-status{min-height:32px;height:auto;padding:0 4px;justify-content:space-between}
+.mainStopBoard .sn-sheet button.sn-sheet-refresh{min-height:32px;margin-left:auto}
+@media(max-width:360px){.mainStopBoard .sn-sheet .sn-row{gap:4px;padding-inline:4px;grid-template-columns:14px max-content minmax(0,1fr) max-content 5ch}.mainStopBoard .sn-sheet .sn-badge{font-size:13px}.mainStopBoard .sn-sheet .sn-time{font-size:13px}.mainStopBoard .sn-sheet .sn-vehicle{font-size:11px}}
