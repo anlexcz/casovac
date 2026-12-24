@@ -349,7 +349,7 @@ export function useAppController(){
  const autoTravelIndex=manual===null&&!selectedTrip?displayedIndex:null;
  const autoTarget=autoPlan.ready&&freshFeature(chosen,now)&&!error?pickAutoPlatform({
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
-  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode==='all'?'all':'important',
+  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,
   remainingToCurrent:autoTravelIndex===null?null:remainingTo(autoTravelIndex),
   remainingToTarget:remainingTo,leadSeconds:neighbourSettings.autoOpenSeconds
  }):null;
@@ -357,7 +357,7 @@ export function useAppController(){
  // This does not affect the later automatic OPEN threshold.
  const autoPrefetchTarget=autoPlan.ready?pickAutoPlatform({
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
-  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode==='all'?'all':'important',
+  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,
   remainingToCurrent:null,remainingToTarget:remainingTo,
   leadSeconds:neighbourSettings.autoOpenSeconds,prefetchOnly:true
  }):null;
@@ -367,7 +367,7 @@ export function useAppController(){
  const transferAuto=pinnedAutoNeighbour?.tripId===tripId&&autoTarget!==null&&
   autoTarget.index===pinnedAutoNeighbour.index+1&&
   confirmedAtStop(evidence,pinnedAutoNeighbour.index);
- const pinnedStillActive=pinnedAutoNeighbour?.tripId===tripId&&
+ const pinnedStillActive=neighbourSettings.enabled&&neighbourSettings.mode!=='off'&&pinnedAutoNeighbour?.tripId===tripId&&
   !confirmedBeyondStop(evidence,pinnedAutoNeighbour.index);
  const effectivePinnedAutoIndex=pinnedStillActive?pinnedAutoNeighbour!.index:null;
  const effectiveAutoNeighbourIndex=transferAuto?autoTarget!.index:
