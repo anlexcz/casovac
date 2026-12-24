@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react';
-import {scrub} from './recorder';
+import {scrub} from './diagnosticScrub.ts';
 
 /**
  * In-memory, token-free diagnostics for the stop-neighbour loader.
