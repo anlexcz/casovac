@@ -20,7 +20,7 @@ function InlineNeighbour({open,children}:{open:boolean;children?:ReactNode}){
  const [retained,setRetained]=useState(open);
  const [visible,setVisible]=useState(false);
  const last=useRef<ReactNode>(null);
- const region=useRef<HTMLDivElement>(null);
+ const region=useRef<HTMLDivElement|null>(null);
  useLayoutEffect(()=>{if(!open&&region.current?.contains(document.activeElement)){const trigger=region.current.previousElementSibling;const target=trigger?.matches('[tabindex="0"]')?trigger:trigger?.querySelector('button:not(:disabled)');if(target instanceof HTMLElement)target.focus();}},[open]);
  useLayoutEffect(()=>{if(open)last.current=children;},[open,children]);
  useLayoutEffect(()=>{
