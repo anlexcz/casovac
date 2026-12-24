@@ -186,10 +186,10 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
 
       </div>
     </div>
-    <div className={'trackingState '+statusColor} title={statusDescription}>
+    <div className="mainTracking"><div className={'trackingState '+statusColor} title={statusDescription}>
      <span className="statusDot" aria-hidden="true"/><strong>{dataState.label}</strong><span>{dataState.connection}</span>
     </div>
-    <p className="trackingDetail">{dataState.detail}</p>
+    <p className="trackingDetail">{dataState.detail}</p></div>
     {highlightedStop&&displayedIndex!==null?
      <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
