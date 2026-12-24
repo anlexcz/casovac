@@ -54,6 +54,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
  const stack=useRef<HTMLDivElement|null>(null);
  const activeCard=useRef<HTMLDivElement|null>(null);
  const previous=useRef<Snapshot|null>(null);
+
  const board=chainBoard(stops,predecessor,continuation,activeLine);
  const allStops=board.stops;
  const currentIndex=index===null?-1:board.offset+index;
@@ -131,7 +132,8 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    previousTime:formatStopTime(current.departure||current.arrival),
    previousOffset:neutralClock?'—':signed(remaining)
   };
- },[currentIndex,tripId,stops,expanded,animate,terminalWaiting]);
+ },[currentIndex,tripId,stops,expanded,animate,terminalWaiting,neighbourIndex]);
+ useLayoutEffect(()=>{if(previous.current)previous.current.previousOffset=neutralClock?'—':signed(remaining);},[remaining,neutralClock]);
  if(!current)return null;
  return <div className="boardStack mainStopBoard" ref={stack} role="group" aria-label="Zastávkový jízdní řád">
   <div ref={activeCard} className={'activeDeparture '+clock+' sb-current-interactive'}
@@ -165,8 +167,8 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     {!isNext&&<InlineNeighbour key={tripId+'|'+localIndex} open={neighbourIndex===localIndex}>{neighbourIndex===localIndex?neighbourContent:null}</InlineNeighbour>}
    </Fragment>;
   })}
-  {allStops.length-currentIndex-1>6&&<button type="button" className="moreStops" aria-expanded={expanded} onClick={onExpand}>
-   {expanded?'Zobrazit méně':'Zobrazit dalších '+Math.max(0,allStops.length-currentIndex-7)+' zastávek'}
+  {(expanded?allStops.length-currentIndex-1>6:end<allStops.length)&&<button type="button" className="moreStops" aria-expanded={expanded} onClick={onExpand}>
+   {expanded?'Zobrazit méně':'Zobrazit dalších '+Math.max(0,allStops.length-end)+' zastávek'}
    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>}
  </div>;
