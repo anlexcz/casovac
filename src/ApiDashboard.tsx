@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {clearNetworkAudit,downloadNetworkAudit,networkAuditReport,getNetworkAuditScenario,setNetworkAuditScenario,auditScenarios} from './networkAudit.ts';
-import {emptyMetrics,summarize} from './networkAuditModel.ts';
+import {emptyMetrics,summarize,dashboardMetrics} from './networkAuditModel.ts';
 import type {NetworkAuditReport} from './networkAudit.ts';
 import {pragueDate} from './serviceClock.ts';
 
@@ -22,6 +22,8 @@ export default function ApiDashboard(){
  },[]);
  const today=report?.days.find(day=>day.day===pragueDate(Date.now()))??emptyMetrics();
  const recent=report?.total??summarize([]);
+ const daily=dashboardMetrics(today);
+ const percent=(n:number|null)=>n===null?'—':n.toLocaleString('cs-CZ',{maximumFractionDigits:1})+' %';
  const filtered=useMemo(()=>(report?.events??[]).filter(event=>
   (source==='all'||event.source===source)&&(kind==='all'||event.kind===kind)&&
   (status==='all'||status==='error'&&event.outcome==='error'||status==='aborted'&&event.outcome==='aborted'||
@@ -34,11 +36,13 @@ export default function ApiDashboard(){
   <p className="hint">Pouze tento prohlížeč · den dle Europe/Prague · globální kvóta klíče není dostupná.</p>
   {!report?<p role="status">Načítám místní historii…</p>:report.storage!=='persistent'?
    <p role="status" className="warn">Úložiště není plně dostupné. Část historie může chybět; neuložené údaje jsou pouze v paměti.</p>:null}
-  <h3>Dnes</h3>
+  <h3>Dnes · místní spotřeba</h3>
+  <div className="apiKpis"><div><small>Úspěšnost HTTP</small><strong>{percent(daily.successRate)}</strong></div><div><small>Využití cache / sloučení</small><strong>{percent(daily.reuseRate)}</strong></div><div><small>Události bez dalšího HTTP</small><strong>{fmt(daily.reused)}</strong></div><div><small>Všechny evidované události</small><strong>{fmt(daily.events)}</strong></div></div>
+  <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Využití cache a sloučení = jejich podíl mezi HTTP, cache a sloučenými událostmi; odmítnuté se do tohoto podílu nepočítají.</p>
   <div className="apiKpis">
    <div><small>HTTP pokusy</small><strong>{fmt(today.http)}</strong></div>
    <div><small>Úspěšné</small><strong className="apiPositive">{fmt(today.successes)}</strong></div>
-   <div><small>Chyby / 429</small><strong>{fmt(today.errors)} / {fmt(today.rateLimited)}</strong></div>
+   <div><small>Chyby / z toho 429</small><strong>{fmt(today.errors)} / {fmt(today.rateLimited)}</strong></div>
    <div><small>Cache / sloučeno</small><strong>{fmt(today.cache)} / {fmt(today.coalesced)}</strong></div>
    <div><small>Zrušené HTTP</small><strong>{fmt(today.aborted)}</strong></div>
    <div><small>Odmítnuto před HTTP</small><strong>{fmt(today.rejected)}</strong></div>
@@ -51,6 +55,7 @@ export default function ApiDashboard(){
    <div><small>P50 / P95 / P99 (ms)</small><strong>{fmt(recent.p50)} / {fmt(recent.p95)} / {fmt(recent.p99)}</strong></div>
    <div><small>Záznamy HTTP</small><strong>{fmt(recent.http)}</strong></div>
   </div>
+  <h3>Denní spotřeba · posledních 7 zaznamenaných dní</h3>
   {lastWeek.length>0&&<div className="apiChart" aria-label="Denní HTTP pokusy, posledních sedm zaznamenaných dní">
    {lastWeek.map(day=><div key={day.day} className="apiBarRow"><span>{day.day.slice(5)}</span><div className="apiBarTrack"><span style={{width:100*day.http/maxDay+'%'}}/></div><b>{fmt(day.http)}</b></div>)}
   </div>}

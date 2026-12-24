@@ -47,3 +47,10 @@ export function addDay(days:Map<string,DayMetrics>,event:NetworkEvent){
  const day=pragueDate(event.atMs);
  const item=days.get(day)??{day,...emptyMetrics()};addMetric(item,event);days.set(day,item);
 }
+
+export function dashboardMetrics(m:Metrics){
+ const served=m.http+m.cache+m.coalesced;
+ return {successRate:m.http?100*m.successes/m.http:null,
+  reuseRate:served?100*(m.cache+m.coalesced)/served:null,
+  reused:m.cache+m.coalesced,events:served+m.rejected};
+}
