@@ -7,7 +7,8 @@ import {formatHeadway} from './lineHeadways';
 import HeadwayDetails from './HeadwayDetails.tsx';
 import {chooserStop} from './chooserStops';
 import {useAppController,vehicleId} from './useAppController';
-import {OWN_VEHICLE_POLL_MS,OWN_VEHICLE_RETAIN_MS} from './pollingCadence.ts';
+import {LIVE_TICK_MS} from './liveScheduler.ts';
+import {OWN_VEHICLE_RETAIN_MS} from './pollingCadence.ts';
 import {neighbourStopIdentity,neighbourResultMatchesStop} from './neighbourStopIdentity';
 import {onlyPreviouslySharedPeers} from './autoNeighbourNovelty.ts';
 import ApiDashboard from './ApiDashboard.tsx';
@@ -16,7 +17,7 @@ import type {BoardSnapshot} from './retainedBoard.ts';
 import type {Stop} from './tripData';
 
 type Props=ReturnType<typeof useAppController>;
-export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,pollStartedAt,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
+export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,pollStartedAt,cycleStats,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
  const boardScope=active&&token.trim()?JSON.stringify([active,selectedTrip,token]):'';
  const boardMemory=useRef<BoardSnapshot<Stop>|null>(null);
  const boardValid=!!boardScope&&!!tripId&&trip.tripId===tripId&&displayedIndex!==null&&!!highlightedStop;
@@ -38,9 +39,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  useEffect(()=>{if(!menuOpen)return;if(!debugEnabled){setMenuOpen(false);return;}const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenuOpen(false);menuButtonRef.current?.focus();}};const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!menuRef.current?.contains(e.target))setMenuOpen(false);};window.addEventListener('keydown',close);window.addEventListener('pointerdown',outside);return()=>{window.removeEventListener('keydown',close);window.removeEventListener('pointerdown',outside);};},[menuOpen,debugEnabled]);
  useEffect(()=>{if(!debugEnabled)setMenuOpen(false);},[debugEnabled]);
  const refreshAge=lastFetch===null?null:Math.max(0,now-lastFetch);
- const refreshPercent=pollStartedAt===null?0:Math.max(0,Math.min(100,(now-pollStartedAt)/OWN_VEHICLE_POLL_MS*100));
+ const refreshPercent=pollStartedAt===null?0:Math.max(0,Math.min(100,(now-pollStartedAt)/LIVE_TICK_MS*100));
  const refreshState=error||refreshAge!==null&&refreshAge>OWN_VEHICLE_RETAIN_MS?'error':
-  loading?'loading':refreshAge!==null&&refreshAge>OWN_VEHICLE_POLL_MS*2?'stale':'ok';
+  loading?'loading':refreshAge!==null&&refreshAge>LIVE_TICK_MS*2?'stale':'ok';
  const plannedReady=plannedHeadways.data.status==='ready';
  const front=plannedReady?plannedHeadways.data.ahead:null;
  const rear=plannedReady?plannedHeadways.data.behind:null;
@@ -245,7 +246,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   {!active&&<section className="panel emptyWelcome"><h2>Připraveno ke sledování</h2><p>Vyplň linku a pořadí. Časovač potom načte živé vozidlo a jízdní řád bez stahování GTFS souborů.</p></section>}
 
   {debugEnabled&&diagnostics&&<div className="diagnosticVisible"><div className="diagHeading"><h2>Diagnostika</h2><button onClick={()=>setDiagnostics(false)} className="quiet">Zavřít</button></div>
-   <details className="panel" open><summary>Golemio · provoz a spotřeba API</summary><ApiDashboard/></details>
+   <details className="panel" open><summary>Golemio · provoz a spotřeba API</summary><ApiDashboard cycleStats={cycleStats}/></details>
    {showHeadways&&<details className="panel" aria-label="Diagnostika rozestupů spojů"><summary>Výběr sousedních spojů</summary>
     <h3>Výběr sousedních spojů</h3>
     <p className="hint">Rozhoduje plánovaný jízdní řád a společný úsek. Diagnostika zobrazuje pouze kandidáty s dostupnou čerstvou telemetrií.</p>
