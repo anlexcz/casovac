@@ -47,3 +47,28 @@ body, button, input, select, textarea { font-family: var(--font-ui); }
 #root button:focus-visible, #root summary:focus-visible {
   outline: 2px solid currentColor; outline-offset: 2px;
 }
+
+/* CAS-12d — compact settings, native keyboard-operable controls. */
+#root .settingsModal{gap:8px;padding:12px;scroll-padding-top:64px}
+#root .settingsHeading{position:sticky;top:-12px;z-index:3;background:var(--anlex-surface);padding:8px 0;border-bottom:1px solid var(--anlex-border)}
+#root .settingsHeading h2{margin:0}
+#root .settingsGroup{padding:10px 0;border:0;border-bottom:1px solid var(--anlex-border);background:transparent;box-shadow:none;gap:6px}
+#root .settingsSectionHeading{margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--anlex-muted)}
+#root .settingsToggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:6px 0;border:0;background:transparent}
+#root .settingsToggle>span{min-width:0;flex:1}
+#root .settingsToggle strong{display:block;font-size:14px;font-weight:600}
+#root .settingsToggle small{display:block;font-size:12px;color:var(--anlex-muted);margin-top:2px}
+#root .settingsToggle input[type=checkbox]{appearance:none;position:relative;flex:0 0 38px;width:38px;height:22px;margin:0;border:1px solid #68717b;background:#343941;cursor:pointer}
+#root .settingsToggle input[type=checkbox]::before{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;background:#fff;transform:none;transition:transform 150ms}
+#root .settingsToggle input[type=checkbox]:checked{background:var(--anlex-accent);border-color:var(--anlex-accent)}
+#root .settingsToggle input[type=checkbox]:checked::before{transform:translateX(16px)}
+#root .settingsToggle input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#root .settingsModes{margin:6px 0;padding:4px 0;border:0}
+#root .settingsModes legend{font-size:13px;font-weight:600}
+#root .settingsModes:disabled{opacity:.55}
+#root .settingsStorageInfo{border:0;padding:6px 0;background:transparent}
+#root .settingsStorageInfo summary{cursor:pointer;min-height:44px;align-content:center;color:var(--anlex-muted)}
+#root .settingsModal .hint{font-size:12px;margin:4px 0}
+#root .settingsOverflow button,#root .settingsOverflow a{padding:8px 12px}
+#root .settingsOverflow small{font-weight:400;color:var(--anlex-muted)}
+@media(prefers-reduced-motion:reduce){#root .settingsToggle input[type=checkbox]::before{transition:none}}
