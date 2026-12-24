@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useState} from 'react';
 import StopNeighbours from './StopNeighbours';
 import type {NeighbourResult,NeighbourSettings} from './stopNeighbours';
 import './stopNeighbourSheet.css';
@@ -12,7 +12,6 @@ type Props={
 export default function StopNeighbourSheet({
  open,stopKey,name,platformCode,data,updatedAt,loading,error,liveIncomplete,colourOrder,tolerance,hysteresis,ownLine,ownOrder,ownVehicle,remainingSeconds,countdownTotalSeconds,onInteraction,onClose
 }:Props){
- const touchStart=useRef<number|null>(null);
  const [ageNow,setAgeNow]=useState(Date.now());
  useEffect(()=>{
   if(!open)return;
@@ -32,15 +31,10 @@ export default function StopNeighbourSheet({
  return <div className={'sn-sheet-layer'+(open?' sn-sheet-open':'')}
   aria-hidden={!open}>
 
-  <section className="sn-sheet" role="dialog" aria-modal="false"
+  <section className="sn-sheet" role="region"
    onPointerDown={onInteraction} onWheel={onInteraction} onTouchMove={onInteraction}
    aria-label={'Okolní spoje: '+name}>
-   <header className="sn-sheet-header"
-    onTouchStart={e=>{touchStart.current=e.touches[0]?.clientY??null;}}
-    onTouchEnd={e=>{
-     if(touchStart.current!==null&&(e.changedTouches[0]?.clientY??0)-touchStart.current>70)onClose();
-     touchStart.current=null;
-    }}>
+   <header className="sn-sheet-header">
     {countdownRatio!==null&&<div className="sn-sheet-timer"
      role="progressbar" aria-label="Čas zbývající do automatického zavření"
      aria-valuemin={0} aria-valuemax={countdownTotalSeconds}
@@ -48,7 +42,6 @@ export default function StopNeighbourSheet({
      title={'Automatické zavření za '+Math.ceil(remainingSeconds!)+' s'}>
      <div className="sn-sheet-timer-fill" style={{transform:'scaleX('+countdownRatio+')'}}/>
     </div>}
-    <span className="sn-sheet-grip" aria-hidden="true"/>
     <div className="sn-sheet-heading">
      <h2>{name||'Okolní spoje'}</h2>
      {platformCode&&<span className="sn-platform-badge">{platformCode}</span>}
