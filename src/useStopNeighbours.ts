@@ -329,6 +329,7 @@ export function useStopNeighbours(args:{
  useEffect(()=>{
   if(!enabled||!prefetchActive||!token||!date||currentIndex===null||!stops.length)return;
   let alive=true;const controller=new AbortController();
+  const generation=livePositionStore.captureGeneration();
   const upcoming=stops.slice(currentIndex+1,currentIndex+1+UPCOMING_STOP_COUNT).filter((s,i)=>!!s.id&&warmTick%(i===0?2:i<3?4:8)===0);
   const timer=window.setTimeout(()=>{
    void (async()=>{
@@ -360,7 +361,7 @@ export function useStopNeighbours(args:{
        url.searchParams.set('limit','1000');
        url.searchParams.set('includeNotTracking','true');
        const response=await golemioJson<unknown>(url.toString(),token,60000,'low',{signal:controller.signal,source:'neighbourVehicleWarmup'});
-       if(alive)vehicleCache.set(line,{features:collectFeatures(response),at:Date.now()});
+       if(alive){const features=collectFeatures(response);livePositionStore.ingest(generation,features);vehicleCache.set(line,{features,at:Date.now()});}
       }catch{/* Optional ahead-of-time LIVE does not block the timer. */}
      }));
     }
@@ -392,6 +393,7 @@ export function useStopNeighbours(args:{
   if(!routes.length){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:knownFeatures,complete:true,failed:false});return;}
   let active=true;const controller=new AbortController();
   const ownLine=ownFeature?routeOf(ownFeature):'';
+  const generation=livePositionStore.captureGeneration();
   const initial=new Map([...knownFeatures,...routes.flatMap(line=>livePositionStore.line(line))].map(f=>[featureKey(f),f]));
   const toFetch:string[]=[];
   for(const line of routes){
@@ -429,6 +431,7 @@ export function useStopNeighbours(args:{
       const response=await golemioJson<unknown>(url.toString(),token,manualCycle.current===refreshCycle?0:panelActive?interval:60000,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualVehicles':'neighbourVehicles'});
       if(!active)return [] as Feature[];
       const fetched=collectFeatures(response);
+      livePositionStore.ingest(generation,fetched);
       // HTTP 200 with no matching vehicles does not prove previously seen
       // vehicles ceased to exist; keep their last observation for 3 cycles.
       const previous=vehicleCache.get(line);
