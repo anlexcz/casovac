@@ -53,3 +53,7 @@
 .sn-badge .sn-chain{display:block;font-size:10px;color:#a6b8c5;font-weight:450;
  line-height:1.15;margin-top:2px;white-space:nowrap}
 .sn-row:has(.sn-chain){min-height:44px}
+
+.sn-rows{position:relative}
+.sn-row.sn-own{background:#234457;box-shadow:inset 3px 0 0 #76b9be}
+.sn-own .sn-time{font-weight:800}
