@@ -98,3 +98,22 @@ body, button, input, select, textarea { font-family: var(--font-ui); }
 #root .apiDashboard .apiActions{gap:4px;flex-wrap:wrap}
 #root .apiDashboard .apiActions button{font-size:12px;min-height:44px}
 #root .apiDashboard .apiTableWrap{max-width:100%;overflow-x:auto}
+
+/* CAS-12f — flat diagnostic sections and readable key/value rows. */
+#root .diagnosticStack{gap:0}
+#root .diagnosticStack>.panel{border:0;border-bottom:1px solid var(--anlex-border);background:transparent;padding:8px 0;box-shadow:none}
+#root .diagnosticStack>.panel>details>summary{font-size:15px;font-weight:600;min-height:44px;padding:12px 0}
+#root .diagnosticStack details[open]>summary{border-color:var(--anlex-border)}
+#root .diagnosticStack .details{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:6px 0}
+#root .diagnosticStack .details>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:baseline;gap:4px 10px;padding:6px 0;border:0;border-bottom:1px solid #ffffff0b;background:transparent}
+#root .diagnosticStack .details>div>strong{font-size:13px;font-weight:500;text-align:right;overflow-wrap:anywhere;white-space:normal}
+#root .diagnosticStack .details>div>small{font-size:12px;overflow-wrap:anywhere}
+#root .diagnosticStack .details>div>small:nth-child(3){grid-column:1/-1}
+#root .diagnosticStack .apiKpis{gap:8px}
+#root .diagnosticStack .apiKpis>div{border:0;padding:4px 0;background:transparent}
+#root .diagnosticStack .status{border:0;background:transparent;padding:0;white-space:normal;overflow-wrap:anywhere}
+#root .diagnosticStack .diagnosticHealth .status::before{content:'';display:inline-block;width:6px;height:6px;margin-right:6px;vertical-align:middle;background:currentColor;border-radius:50%!important}
+#root .diagnosticStack .hint{font-size:12px;margin:6px 0}
+#root .diagnosticStack .departureAudit,#root .diagnosticStack .stopAudit{border:0;border-top:1px solid var(--anlex-border);padding:10px 0;background:transparent}
+#root .diagnosticStack .row:has(>.status:only-child){justify-content:flex-end}
+#root .diagnosticStack pre{font-size:11px}
