@@ -22,7 +22,7 @@ import {recordNeighbourDiagnostic,summarizeNeighbourBoardResponse,summarizeNeigh
 
 type BoardState={key:string;board:DepartureBoard|null;at:number;error:string;loading:boolean};
 type FeatureState={key:string;features:Feature[];complete:boolean;failed:boolean};
-type DetailState={key:string;stops:Map<string,Stop[]>;complete:boolean};
+type DetailState={key:string;stops:Map<string,Stop[]>;complete:boolean;failed?:boolean};
 const EMPTY:BoardState={key:'',board:null,at:0,error:'',loading:false};
 const boardCache=new Map<string,{board:DepartureBoard;at:number}>();
 const tripCache=new Map<string,Stop[]>();
@@ -377,7 +377,7 @@ export function useStopNeighbours(args:{
  const allRouteCount=new Set((readyBoard?.departures??[]).filter(d=>
   !!d.stop?.id&&physicalReadyIds.has(d.stop.id)&&[0,3,11].includes(d.route?.type??-1))
   .map(d=>d.route?.short_name??'').filter(Boolean)).size;
- const liveIncomplete=!token||allRouteCount>routes.length||(live.key===key&&live.failed);
+ const liveIncomplete=!token||allRouteCount>routes.length||(live.key===key&&live.failed)||(detail.key===key&&!!detail.failed);
  useEffect(()=>{
   if(!enabled||!readyBoard){setLivePending(false);return;}
   if(!token){setLivePending(false);setLive({key,features:[],complete:true,failed:true});return;}
@@ -470,8 +470,8 @@ export function useStopNeighbours(args:{
   const scheduled=departures.filter(d=>
    Math.abs((d.scheduledSeconds??ownSeconds)-ownSeconds)<=300).sort(byDistance);
   const observed=departures.filter(d=>liveIds.has(d.trip?.id??'')).sort(byDistance);
-  const candidateRows=[...new Map([...observed,...scheduled]
-   .map(d=>[boardTripKey(d),d])).values()].slice(0,40);
+  const allCandidates=[...new Map([...observed,...scheduled].map(d=>[boardTripKey(d),d])).values()];
+  const candidateRows=allCandidates.slice(0,40);
   const candidates=candidateRows.map(d=>({key:boardTripKey(d),id:d.trip!.id!,date:d.serviceDate??'',line:d.route!.short_name!,stopId:d.stop!.id!}));
   // Do not blank an already rendered board for routine enrichment updates.
   setDetailPending(true);
@@ -479,15 +479,16 @@ export function useStopNeighbours(args:{
    complete:old.key===key&&old.complete}));
   void (async()=>{
    const found=new Map<string,Stop[]>();
+   let failed=allCandidates.length>candidateRows.length;
    for(let start=0;start<candidates.length&&alive;start+=4){
     const batch=candidates.slice(start,start+4);
     const values=await Promise.all(batch.map(candidate=>
      tripStops(candidate.id,candidate.date,token,candidate.stopId,candidate.line,controller.signal).catch(()=>[])));
     if(!alive)return;
-    batch.forEach((candidate,i)=>{if(values[i].length)found.set(candidate.key,values[i]);});
+    batch.forEach((candidate,i)=>{if(values[i].length)found.set(candidate.key,values[i]);else failed=true;});
    }
    if(alive){setDetail(old=>({key,stops:new Map([
-    ...(old.key===key?[...old.stops]:[]),...found]),complete:true}));setDetailPending(false);}
+    ...(old.key===key?[...old.stops]:[]),...found]),complete:true,failed}));setDetailPending(false);}
   })();
   return()=>{alive=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -511,7 +512,7 @@ export function useStopNeighbours(args:{
  const complete=!!readyBoard&&live.key===key&&live.complete&&
   detail.key===key&&detail.complete&&transition.key===transitionKey&&transition.ready;
  const result=useMemo(()=>{
-  if(!enabled||!effectiveStop||!selectedStopId||index===null||!readyBoard||!complete)return null;
+  if(!enabled||!effectiveStop||!selectedStopId||index===null||!readyBoard)return null;
   return parseNeighbourBoard({
    board:readyBoard,stop:effectiveStop,ownTripId,ownStops:stops,ownIndex:index,ownDelay,ownObservedAt:observationTimestamp(ownFeature),
    settings,distance:currentIndex===null?0:Math.max(0,index-currentIndex),
@@ -577,8 +578,8 @@ export function useStopNeighbours(args:{
   if(enabled&&complete&&!refreshing&&!activeState?.error&&!liveIncomplete)setCompletedAt({key,at:Date.now()});
  },[enabled,key,complete,refreshing,activeState?.at,activeState?.error,liveIncomplete,refreshCycle]);
  busy.current=refreshing;
- return {result,gate,probeDepartureBoard,complete,liveIncomplete,refresh:()=>requestRefresh(true),
+ return {result,gate,probeDepartureBoard,complete,liveIncomplete:liveIncomplete||incomplete,refresh:()=>requestRefresh(true),
   loading:refreshing,
-  error:activeState?.error||(liveIncomplete?'Část živých poloh není dostupná.':incomplete&&!refreshing?'Načtení není úplné. Zkus obnovit data.':''),
+  error:activeState?.error||(liveIncomplete?'Část poloh nebo detailů spojů není dostupná.':incomplete&&!refreshing?'Načtení není úplné. Zkus obnovit data.':''),
   updatedAt:completedAt.key===key?completedAt.at:0};
 }
