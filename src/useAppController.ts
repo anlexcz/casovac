@@ -456,7 +456,10 @@ export function useAppController(){
  function forget(){
   rememberedStart.current=null;
   setTrackedService(null);storeTrackedService(null);
-  setNeighbourIndex(null);
+  setNeighbourIndex(null);setPinnedAutoNeighbour(null);setSkippedAuto({scope:'',indices:new Map()});
+  setManual(null);setExpanded(false);setEditing(false);setLastSeen(null);setLastFetch(null);setError('');setSubmittedLookup('');setGpsWanted(false);setDiagnostics(false);setTokenVisible(false);
+  historyRef.current={previous:null,current:null};departedRef.current={tripId:'',confirmed:false};lastDecisionRef.current='';
+  if(recorder.session?.state==='recording')recorder.stop();
   setRememberToken(false);setToken('');save(TOKEN_KEY,'');save(ACTIVE_KEY,'');setActive(null);setFeatures([]);setSelectedTrip('');setLastHandoff(null);handoffFallbackRef.current=null;setSettings(false);
  }
  function chooseTrip(id:string){setNeighbourIndex(null);setSelectedTrip(id);setManual(null);}
