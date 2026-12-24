@@ -1,4 +1,4 @@
-import {freshFeature} from './telemetry.ts';
+import {freshFeature,observationTimestamp} from './telemetry.ts';
 import {useEffect,useMemo,useState} from 'react';
 import type {Feature} from './featureUtils.ts';
 import {path,selectedTripId,routeOf} from './featureUtils.ts';
@@ -488,7 +488,7 @@ export function useStopNeighbours(args:{
  const result=useMemo(()=>{
   if(!enabled||!effectiveStop||!selectedStopId||index===null||!readyBoard||!complete)return null;
   return parseNeighbourBoard({
-   board:readyBoard,stop:effectiveStop,ownTripId,ownStops:stops,ownIndex:index,ownDelay,
+   board:readyBoard,stop:effectiveStop,ownTripId,ownStops:stops,ownIndex:index,ownDelay,ownObservedAt:observationTimestamp(ownFeature),
    settings,distance:currentIndex===null?0:Math.max(0,index-currentIndex),
    features:(()=>{
     const snapshots=live.key===key?[...knownFeatures,...live.features]:knownFeatures;
@@ -501,7 +501,7 @@ export function useStopNeighbours(args:{
    candidateStops:detail.key===key?detail.stops:undefined,
    continuations:transition.key===transitionKey?transition.data:undefined,now,serviceDate:date
   });
- },[enabled,effectiveStop,index,selectedStopId,readyBoard,ownTripId,stops,ownDelay,settings,currentIndex,
+ },[enabled,effectiveStop,index,selectedStopId,readyBoard,ownTripId,stops,ownDelay,ownFeature,settings,currentIndex,
   live,knownFeatures,detail,transition,transitionKey,key,now,complete]);
  useEffect(()=>{
   if(!result||!readyBoard||!selectedStopId)return;

@@ -82,14 +82,14 @@ export function boardLiveFeature(row:BoardDeparture,stops:Stop[]|undefined,featu
 }
 export function parseNeighbourBoard(args:{
  board:DepartureBoard;stop:Stop;ownTripId:string;ownStops:Stop[];
- ownIndex:number;ownDelay:number|null;settings:NeighbourSettings;
+ ownIndex:number;ownDelay:number|null;ownObservedAt?:number|null;settings:NeighbourSettings;
  distance:number;features:Feature[];candidateStops?:ReadonlyMap<string,Stop[]>;
  continuations?:ReadonlyMap<string,BoardContinuation>;
  now?:number;serviceDate?:string;
 }):NeighbourResult{
- const {board,stop,ownTripId,ownStops,ownIndex,ownDelay,settings,distance,features,candidateStops,continuations,now=Date.now(),serviceDate=''}=args;
+ const {board,stop,ownTripId,ownStops,ownIndex,ownDelay,ownObservedAt,settings,distance,features,candidateStops,continuations,now=Date.now(),serviceDate=''}=args;
  const ownSchedule=stop.arrival||stop.departure,ownTime=seconds(ownSchedule);
- const result:NeighbourResult={rows:[],significant:false,sharedOutgoing:false,stopId:stop.id,ownSchedule,ownDelay,serviceDate};
+ const result:NeighbourResult={rows:[],significant:false,sharedOutgoing:false,stopId:stop.id,ownSchedule,ownDelay,ownObservedAt,serviceDate};
  if(ownTime===null||!stop.id)return result;
  const window=relevantWindows(settings,distance);
  const seen=new Set<string>();
@@ -163,7 +163,7 @@ export function parseNeighbourBoard(args:{
    vehicle:car==='—'?'':car,scheduled:plannedISO?new Date(plannedISO).toLocaleTimeString('cs-CZ',
     {timeZone:'Europe/Prague',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):
     [Math.floor(planned/3600)%24,Math.floor(planned%3600/60),planned%60].map(v=>String(v).padStart(2,'0')).join(':'),
-   scheduledSeconds:planned,delay:liveDelay,
+   scheduledSeconds:planned,delay:liveDelay,observedAt:feature?observationTimestamp(feature):null,
    relative:planned<ownTime?'before':planned>ownTime?'after':'same',
    predictedDifference:diff,previousId:prev,nextId:next,
    previousScheduledSeconds:priorTime

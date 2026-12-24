@@ -57,3 +57,10 @@
 .sn-rows{position:relative}
 .sn-row.sn-own{background:#234457;box-shadow:inset 3px 0 0 #76b9be}
 .sn-own .sn-time{font-weight:800}
+
+.sn-source-fresh{color:#4dd094;border-color:#477c67}
+.sn-source-last-known{color:#f5b45c;border-color:#80623d}
+.sn-fixed-status{height:30px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#a6b4c0;border-top:1px solid #ffffff0b;padding:0 4px;font-variant-numeric:tabular-nums}
+.sn-fixed-status>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sn-fixed-status>span:last-child{flex-shrink:0}
+.sn-sheet .sn-estimated{display:none}

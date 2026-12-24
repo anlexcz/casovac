@@ -16,11 +16,11 @@ export type NeighbourRow={
  transition?:{fromTripId:string;fromServiceDate?:string;fromLine:string;fromOrder:string;arrivalSeconds:number;
   fromVehicle:string;fromDelay:number|null;blockId:string};
  tripId:string;serviceDate?:string;line:string;order:string;vehicle:string;
- scheduled:string;scheduledSeconds:number;delay:number|null;
+ scheduled:string;scheduledSeconds:number;delay:number|null;observedAt?:number|null;
  relative:'before'|'same'|'after';predictedDifference:number;
  previousId:string;nextId:string;previousScheduledSeconds?:number|null;
 };
-export type NeighbourResult={rows:NeighbourRow[];significant:boolean;sharedOutgoing?:boolean;stopId:string;ownSchedule:string;ownDelay:number|null;serviceDate?:string};
+export type NeighbourResult={rows:NeighbourRow[];significant:boolean;sharedOutgoing?:boolean;stopId:string;ownSchedule:string;ownDelay:number|null;ownObservedAt?:number|null;serviceDate?:string};
 const serviceSeconds=(text:string):number|null=>{
  const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
  if(!m||Number(m[2])>59||Number(m[3]??0)>59)return null;
@@ -83,7 +83,7 @@ export function calculateStopNeighbours(args:{
   if(prev!==ownPrevious)incomingBranch=true;
   rows.push({
    tripId:id,line:routeOf(f),order:String(orderOf(f)??'?'),vehicle:car==='—'?'':car,
-   scheduled:schedule(stops[index]),scheduledSeconds:targetTime,delay:peerDelay,
+   scheduled:schedule(stops[index]),scheduledSeconds:targetTime,delay:peerDelay,observedAt:measured,
    relative:targetTime<ownTime?'before':targetTime>ownTime?'after':'same',
    predictedDifference,previousId:prev,nextId:next
   });

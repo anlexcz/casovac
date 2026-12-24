@@ -45,13 +45,13 @@ export function reconcileNeighbours(
   }
   if(!samePlannedIdentity(entry.row,current)){
    return {row:current,missingCycles:0,lastSeen:now,
-    lastLiveAt:current.delay!==null?now:null,exiting:false};
+    lastLiveAt:current.delay!==null?(current.observedAt===undefined?now:current.observedAt):null,exiting:false};
   }
-  if(current.delay!==null){
+  if(current.delay!==null&&current.observedAt!==null){
    return {row:{...current,
      order:current.order==='?'&&entry.row.order!=='?'?entry.row.order:current.order,
      vehicle:current.vehicle||entry.row.vehicle},
-    missingCycles:0,lastSeen:now,lastLiveAt:now,exiting:false};
+    missingCycles:0,lastSeen:now,lastLiveAt:current.observedAt===undefined?now:current.observedAt,exiting:false};
   }
   const retain=liveWithinRetention(entry,now);
   return {row:{...current,
@@ -64,7 +64,7 @@ export function reconcileNeighbours(
  for(const row of incoming){
   if(!previousIds.has(key(row))){
    entries.push({row,missingCycles:0,lastSeen:now,
-    lastLiveAt:row.delay!==null?now:null,exiting:false});
+    lastLiveAt:row.delay!==null?(row.observedAt===undefined?now:row.observedAt):null,exiting:false});
    previousIds.add(key(row));
   }
  }
