@@ -54,3 +54,12 @@ export function dashboardMetrics(m:Metrics){
   reuseRate:served?100*(m.cache+m.coalesced)/served:null,
   reused:m.cache+m.coalesced,events:served+m.rejected};
 }
+
+// A wall-clock duration beyond this generous threshold is not a reliable
+// interactive latency sample. Preserve raw events and all attempt counts.
+export const INTERACTIVE_LATENCY_LIMIT_MS=60000;
+export function interactiveLatency(events:NetworkEvent[]){
+ const samples=events.filter(e=>e.kind==='http'&&e.durationMs!==null);
+ const valid=samples.filter(e=>Number.isFinite(e.durationMs)&&e.durationMs!>=0&&e.durationMs!<=INTERACTIVE_LATENCY_LIMIT_MS);
+ return {...summarize(valid),excluded:samples.length-valid.length,missing:events.filter(e=>e.kind==='http'&&e.durationMs===null).length};
+}
