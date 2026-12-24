@@ -36,6 +36,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const [relatedVehicle,setRelatedVehicle]=useState<{vehicle:string;route:string;order:string;state:string;time:number}|null>(null);
  const [terminalCandidates,setTerminalCandidates]=useState<unknown[]>([]);
  const [loading,setLoading]=useState(false);
+ const [cycleStats,setCycleStats]=useState({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
  const [pollStartedAt,setPollStartedAt]=useState<number|null>(null);
  const neighbourPulse=useRef<((tick:number)=>void)|null>(null);
  const peerRefresh=useRef<(()=>Promise<void>)|null>(null);
@@ -49,6 +50,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const recordErrorRef=useRef(recorder.apiError);recordErrorRef.current=recorder.apiError;
  useEffect(()=>{
   if(!active||!token.trim()){sharedStore.current.clear();return;}
+  setPollStartedAt(null);setCycleStats({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
   const store=sharedStore.current;
   const storeGeneration=store.reset(JSON.stringify([token.trim(),active[0],active[1]]));
   lastUsefulRef.current=null;previousScanRef.current=0;
@@ -56,7 +58,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
   const generation=++requestRef.current;
   async function refresh(){
    if(busy||!alive)return;busy=true;setLoading(true);
-   const requestStartedAt=Date.now();setPollStartedAt(requestStartedAt);
+   const requestStartedAt=Date.now();
    try{
     const url=new URL(API);url.searchParams.set('routeShortName',active![0]);url.searchParams.set('limit','1000');
     url.searchParams.set('includeNotTracking','true');
@@ -173,12 +175,18 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    }catch(e){if(alive&&!controller.signal.aborted){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
    finally{busy=false;if(alive)setLoading(false);}
   }
-  const scheduler=new LiveScheduler(async batch=>{await refresh();if(alive){neighbourPulse.current?.(batch.tick);await peerRefresh.current?.();}});
+  const scheduler=new LiveScheduler(async batch=>{
+   const started=Date.now();setPollStartedAt(started);setCycleStats(s=>({...s,started:s.started+1,running:true}));
+   let failed=false;
+   try{await refresh();if(alive){neighbourPulse.current?.(batch.tick);await peerRefresh.current?.();}}
+   catch(e){failed=true;throw e;}
+   finally{if(alive){const duration=Date.now()-started;setCycleStats(s=>({...s,finished:s.finished+1,failed:s.failed+Number(failed),overruns:s.overruns+Number(duration>8000),lastDurationMs:duration,running:false}));}}
+  });
   scheduler.setDemand('ownVehicle',[{key:active[0],period:8,priority:0}]);
   scheduler.start();
   const reconnect=()=>{void scheduler.tick().catch(()=>{});};
   window.addEventListener('online',reconnect);
   return()=>{alive=false;scheduler.dispose();window.removeEventListener('online',reconnect);controller.abort();store.clear();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
+ return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
 }
