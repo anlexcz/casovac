@@ -1,0 +1,49 @@
+/* CAS-12a — shared Anlex visual foundation, loaded last.
+ * Layout and semantic state colours remain owned by feature styles.
+ */
+:root {
+  --anlex-accent: #ff3636;
+  --anlex-bg: #101216;
+  --anlex-surface: #1b1f25;
+  --anlex-text: #eff1f3;
+  --anlex-muted: #aab4bf;
+  --anlex-border: #343941;
+  --anlex-radius: 0px;
+  --anlex-space-1: 4px;
+  --anlex-space-2: 8px;
+  --anlex-space-3: 12px;
+  --anlex-space-4: 16px;
+  --font-ui: 'Barlow', 'IBM Plex Sans', system-ui, sans-serif;
+  --font-display: 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
+  color: var(--anlex-text);
+  background: var(--anlex-bg);
+  accent-color: var(--anlex-accent);
+}
+body, button, input, select, textarea { font-family: var(--font-ui); }
+/* Override legacy feature radii, including dynamically mounted dialogs.
+ * Native controls and semantic status dots keep their native geometry.
+ */
+#root *, #root *::before, #root *::after { border-radius: var(--anlex-radius) !important; }
+#root .statusDot { border-radius: 50% !important; }
+#root input[type="radio"] { border-radius: 50% !important; }
+#root .panel { border-color: var(--anlex-border); box-shadow: none; }
+#root .serviceBadge .orderTile { box-shadow: none; }
+#root .primary { background: var(--anlex-accent); border-color: var(--anlex-accent); }
+#root .hint { color: var(--anlex-muted); font-weight: 400; line-height: 1.45; }
+#root .details small, #root .apiKpis small {
+  color: var(--anlex-muted); font-weight: 500; letter-spacing: 0;
+  text-transform: none; line-height: 1.35;
+}
+#root .details strong { font-weight: 600; }
+#root .details > div, #root .apiKpis > div { min-width: 0; }
+#root .details .status {
+  display: inline-block; max-width: 100%; white-space: normal;
+  overflow-wrap: anywhere; border: 0; padding: 0; line-height: 1.35;
+}
+#root .settingsModal label, #root .settingsModal small {
+  letter-spacing: 0; text-transform: none;
+}
+#root .settingsModal small { font-weight: 400; line-height: 1.4; }
+#root button:focus-visible, #root summary:focus-visible {
+  outline: 2px solid currentColor; outline-offset: 2px;
+}
