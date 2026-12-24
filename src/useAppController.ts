@@ -363,7 +363,7 @@ export function useAppController(){
  // This does not affect the later automatic OPEN threshold.
  const autoPrefetchTarget=autoPlan.ready?pickAutoPlatform({
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
-  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,
+  stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,excludedIndices,
   remainingToCurrent:null,remainingToTarget:remainingTo,
   leadSeconds:30,prefetchOnly:true
  }):null;
@@ -375,9 +375,7 @@ export function useAppController(){
   !confirmedBeyondStop(evidence,pinnedAutoNeighbour.index);
  const effectivePinnedAutoIndex=pinnedStillActive?pinnedAutoNeighbour!.index:null;
  const effectiveAutoNeighbourIndex=effectivePinnedAutoIndex??autoTarget?.index??autoPrefetchTarget?.index??null;
- useEffect(()=>{
-  if(neighbourIndex!==null&&confirmedBeyondStop(evidence,neighbourIndex))setNeighbourIndex(null);
- },[neighbourIndex,evidence.fresh,evidence.state,evidence.previousIndex,evidence.nextIndex]);
+ // Manual inspection remains open until explicitly closed or the trip changes.
  const stopNeighbours=useStopNeighbours({
   enabled:neighbourSettings.enabled&&!!active,token:token.trim(),now,
   ownFeature:chosen,ownTripId:tripId,stops:trip.stops,rawTrip:trip.raw,knownFeatures:features,staticDate:planDate,currentIndex:displayedIndex,

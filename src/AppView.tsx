@@ -67,7 +67,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  const eligibleAuto=neighbourSettings.enabled&&neighbourSettings.mode!=='off'&&
   neighbourIndex===null&&autoNeighbourReady&&autoTargetIndex!==null&&
   sheetIndex===autoTargetIndex&&sheetStop!==null&&dismissedStop!==sheetKey&&
-  (neighbourSettings.mode==='all'||(!!verifiedNeighbourData&&verifiedNeighbourData.rows.length>0&&!repeatedOnly));
+  (neighbourSettings.mode==='all'||(!!verifiedNeighbourData&&verifiedNeighbourData.rows.length>0&&!repeatedOnly&&(stopNeighbours.complete||verifiedNeighbourData.rows.some(row=>!!row.previousId&&row.previousScheduledSeconds!=null&&!onlyPreviouslySharedPeers({...verifiedNeighbourData,rows:[row]},trip.stops[autoTargetIndex-1],autoPhysicalStopMap)))));
  const autoOpen=neighbourSettings.mode!=='off'&&neighbourIndex===null&&dismissedStop!==sheetKey&&
   (pinnedActive||eligibleAuto);
  const sheetOpen=neighbourSettings.enabled&&!diagnostics&&!settings&&
