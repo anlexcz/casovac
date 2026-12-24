@@ -42,23 +42,37 @@ export default function ApiDashboard(){
   <nav aria-label="Přehledy Golemio" className="apiActions">{(['overview','days','groups','events'] as const).map((id,i)=><button type="button" key={id} className="quiet" aria-pressed={page===id} onClick={()=>setPage(id)}>{['Přehled','Denní historie','Podle účelu','Požadavky'][i]}</button>)}</nav>
   {report&&page==='overview'&&<>
   <h3>Dnes · místní spotřeba</h3>
-  <div className="apiKpis"><div><small>Úspěšnost HTTP</small><strong>{percent(daily.successRate)}</strong></div><div><small>Podíl událostí bez HTTP</small><strong>{percent(daily.reuseRate)}</strong></div><div><small>Události bez dalšího HTTP</small><strong>{fmt(daily.reused)}</strong></div><div><small>Všechny evidované události</small><strong>{fmt(daily.events)}</strong></div></div>
-  <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Využití cache a sloučení = jejich podíl mezi HTTP, cache a sloučenými událostmi; odmítnuté se do tohoto podílu nepočítají. Opakované HTTP pokusy jsou zahrnuty; nejde o procento ušetřených logických požadavků.</p>
-  <div className="apiKpis">
+  <div className="apiHeadline">
    <div><small>HTTP pokusy</small><strong>{fmt(today.http)}</strong></div>
-   <div><small>Úspěšné</small><strong className="apiPositive">{fmt(today.successes)}</strong></div>
-   <div><small>Chyby / z toho 429</small><strong>{fmt(today.errors)} / {fmt(today.rateLimited)}</strong></div>
-   <div><small>Cache / sloučeno</small><strong>{fmt(today.cache)} / {fmt(today.coalesced)}</strong></div>
-   <div><small>Zrušené HTTP</small><strong>{fmt(today.aborted)}</strong></div>
-   <div><small>Odmítnuté logické požadavky</small><strong>{fmt(today.rejected)}</strong></div>
+   <div><small>Úspěšnost HTTP</small><strong className={today.http>0&&today.successes===today.http?'apiPositive':undefined}>{percent(daily.successRate)}</strong><small>{fmt(today.successes)} úspěšných</small></div>
   </div>
-  <p className="hint">Každý skutečně zahájený pokus se eviduje jednou po dokončení. Cache, sloučené a odmítnuté požadavky nejsou další HTTP pokusy. Přerušení a timeout mohou již spotřebovat kvótu.</p>
+  <div className="apiUsage">
+   <div className="apiMetricRow"><span>Události HTTP / cache / sloučení</span><strong>{fmt(today.http+today.cache+today.coalesced)}</strong></div>
+   {today.http+today.cache+today.coalesced>0&&<div className="apiUsageBar" aria-label={'HTTP '+today.http+', cache '+today.cache+', sloučeno '+today.coalesced}>
+    {([{key:'http',value:today.http},{key:'cache',value:today.cache},{key:'coalesced',value:today.coalesced}]).map(part=>part.value>0&&<span key={part.key} className={'apiUsage-'+part.key} style={{flex:part.value}}/>)}
+   </div>}
+   <div className="apiUsageLegend"><span><i className="apiUsage-http"/>HTTP {fmt(today.http)}</span><span><i className="apiUsage-cache"/>Cache {fmt(today.cache)}</span><span><i className="apiUsage-coalesced"/>Sloučeno {fmt(today.coalesced)}</span></div>
+   <div className="apiMetricRow"><span>Bez dalšího HTTP</span><strong>{fmt(daily.reused)} · {percent(daily.reuseRate)}</strong></div>
+  </div>
+  <div className="apiMetricList">
+   <div className="apiMetricRow"><span>Chyby HTTP (z toho 429)</span><strong className={today.errors?'apiMetricWarning':undefined}>{fmt(today.errors)} ({fmt(today.rateLimited)})</strong></div>
+   <div className="apiMetricRow"><span>Zrušené HTTP</span><strong>{fmt(today.aborted)}</strong></div>
+   <div className="apiMetricRow"><span>Odmítnuté logické požadavky</span><strong>{fmt(today.rejected)}</strong></div>
+   <div className="apiMetricRow"><span>Všechny evidované události</span><strong>{fmt(daily.events)}</strong></div>
+  </div>
+  <details className="apiMetricHelp"><summary>Jak se počítají statistiky</summary>
+   <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Podíl bez dalšího HTTP zahrnuje cache a sloučení mezi HTTP, cache a sloučenými událostmi; odmítnuté nezahrnuje. Opakované HTTP pokusy jsou zahrnuty; nejde o procento ušetřených logických požadavků.</p>
+   <p className="hint">Skutečný HTTP pokus se eviduje po dokončení. Přerušení a timeout mohou již spotřebovat kvótu. Cache, sloučené a odmítnuté požadavky nejsou další HTTP pokusy.</p>
+  </details>
   <h3>Odezva · posledních 24 h</h3>
-  <div className="apiKpis">
-   <div><small>Průměr (ms)</small><strong>{fmt(recent.meanDurationMs)}</strong></div>
-   <div><small>Min / max (ms)</small><strong>{fmt(recent.minDurationMs)} / {fmt(recent.maxDurationMs)}</strong></div>
-   <div><small>P50 / P95 / P99 (ms)</small><strong>{fmt(recent.p50)} / {fmt(recent.p95)} / {fmt(recent.p99)}</strong></div>
-   <div><small>Záznamy HTTP</small><strong>{fmt(recent.http)}</strong></div>
+  <div className="apiHeadline">
+   <div><small>Průměr</small><strong>{fmt(recent.meanDurationMs)} <em>ms</em></strong></div>
+   <div><small>P95</small><strong>{fmt(recent.p95)} <em>ms</em></strong></div>
+  </div>
+  <div className="apiMetricList">
+   <div className="apiMetricRow"><span>Min / max</span><strong>{fmt(recent.minDurationMs)} / {fmt(recent.maxDurationMs)} ms</strong></div>
+   <div className="apiMetricRow"><span>P50 / P99</span><strong>{fmt(recent.p50)} / {fmt(recent.p99)} ms</strong></div>
+   <div className="apiMetricRow"><span>Záznamy HTTP</span><strong>{fmt(recent.http)}</strong></div>
   </div>
   <h3>Denní spotřeba · posledních 7 zaznamenaných dní</h3>
   {lastWeek.length>0&&<div className="apiChart" aria-label="Denní HTTP pokusy, posledních sedm zaznamenaných dní">
