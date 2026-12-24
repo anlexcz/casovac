@@ -3,6 +3,9 @@
  * A GTFS block alone must never be advertised as confirmed live vehicle identity.
  */
 import {useEffect,useMemo,useRef,useState} from 'react';
+import type {MutableRefObject} from 'react';
+import type {LivePositionStore} from './livePositionStore.ts';
+import {observationTimestamp} from './telemetry.ts';
 import {golemioJson} from './golemioClient.ts';
 import {routeOf,selectedTripId,vehicleId} from './featureUtils.ts';
 import {tripPositionUrl,exactTripPosition,freshTripPosition} from './plannedPeerPosition.ts';
@@ -19,9 +22,11 @@ import {datedTripKey} from './datedDepartures.ts';
 import {matchesScheduledStart,scheduledTripStart} from './tripServiceDate.ts';
 
 const unique=(features:Feature[],id:string,line:string,now:number,instants?:number[])=>{
- const found=features.filter(f=>selectedTripId(f)===id&&routeOf(f)===line&&
+ const matches=features.filter(f=>selectedTripId(f)===id&&routeOf(f)===line&&
   freshTripPosition(f,now)&&matchesScheduledStart(f,instants));
- return found.length===1?found[0]:null;
+ const found=new Map<string,Feature>();
+ for(const f of matches){const k=vehicleId(f),old=found.get(k);if(!old||(observationTimestamp(f)??0)>(observationTimestamp(old)??0))found.set(k,f);}
+ return found.size===1?[...found.values()][0]:null;
 };
 export type PeerPositionStatus={ahead:'existing'|'direct'|'provisional'|'unavailable'|'none';
  behind:'existing'|'direct'|'provisional'|'unavailable'|'none'};
@@ -29,13 +34,13 @@ type Side='ahead'|'behind';
 type CandidateSet={key:string;ahead:DutyTrip[];behind:DutyTrip[];verified:boolean};
 export function usePlannedPeerPositions(args:{
  enabled:boolean;planned:PlannedHeadways;features:Feature[];token:string;now:number;
- date:string;
+ date:string;livePositionStore:LivePositionStore;peerRefresh:MutableRefObject<(()=>Promise<void>)|null>;
 }):{features:Feature[];status:PeerPositionStatus;tripIds:Record<Side,string>;
  updatedAt:number;loading:boolean;phases:Record<Side,DutyPhase>;
  reasons:Record<Side,PeerLiveResolution['reason']|'none'>;
  lastKnown:Record<Side,{vehicle:string;observedAt:number}|null>;
  sideFeatures:Record<Side,Feature|null>;dutyIds:Record<Side,string>}{ 
- const {enabled,planned,features,token,now,date}=args;
+ const {enabled,planned,features,token,now,date,livePositionStore,peerRefresh}=args;
  const ready=enabled&&planned.status==='ready'&&!!token.trim()&&!!date;
  const ahead=ready?planned.ahead:null,behind=ready?planned.behind:null;
  // Key on the scheduled duty, not the changing reference stop. The same
@@ -43,7 +48,6 @@ export function usePlannedPeerPositions(args:{
  const sideDates={ahead:ahead?.serviceDate??date,behind:behind?.serviceDate??date};
  const sideKey=(side:Side,peer:PlannedPeer|null)=>datedTripKey(peer?.tripId??'',sideDates[side]);
  const key=ready?JSON.stringify([date,sideKey('ahead',ahead),sideKey('behind',behind)]):'';
- const minute=Math.floor(now/60000);
  const dutyRefresh=Math.floor(now/300000);
  const [candidates,setCandidates]=useState<CandidateSet>({key:'',ahead:[],behind:[],verified:false});
  const [remote,setRemote]=useState<{key:string;values:Feature[];updatedAt:number;loading:boolean}>({
@@ -79,7 +83,8 @@ export function usePlannedPeerPositions(args:{
  }),[candidates,key]);
  const jobs=(['ahead','behind'] as const).flatMap(side=>routes[side].map(p=>({...p,date:sideDates[side]})));
  const candidatesKey=JSON.stringify(jobs.map(p=>datedTripKey(p.tripId,p.date)));
- const allLocal=remote.key===key?[...features,...remote.values]:features;
+ const shared=jobs.flatMap(j=>livePositionStore.trip({date:j.date,tripId:j.tripId,line:j.line,startInstants:j.startInstants??[]},now));
+ const allLocal=[...features,...shared,...(remote.key===key?remote.values:[])];
  // One shared observation store for all panels. Original origin timestamps
  // remain untouched; HTTP success without a trip never deletes its sample.
  for(const job of jobs){
@@ -103,15 +108,17 @@ export function usePlannedPeerPositions(args:{
   const distinct=[...new Map(jobs.map(j=>[datedTripKey(j.tripId,j.date),j])).values()];
   // Prefer existing line snapshot when it is fresh. Fetch only missing
   // exact trips, including a successor that crossed a route boundary.
-  const missing=distinct.filter(p=>!unique(features,p.tripId,p.line,Date.now(),p.startInstants));
+  const refresh=async()=>{
+  if(!alive)return;
+  const missing=distinct.filter(p=>!unique(livePositionStore.trip({date:p.date,tripId:p.tripId,line:p.line,startInstants:p.startInstants??[]}),p.tripId,p.line,Date.now(),p.startInstants));
   setRemote(old=>({key,values:old.key===key?old.values:[],updatedAt:old.key===key?old.updatedAt:0,loading:!!missing.length}));
   if(!missing.length){
    setRemote(old=>({key,values:old.key===key?old.values:[],loading:false,updatedAt:Date.now()}));
    return;
   }
-  void Promise.all(missing.map(async p=>{
+  await Promise.all(missing.map(async p=>{
    try{
-    const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,60000,'medium',{signal:controller.signal,source:'plannedPeerPositions'});
+    const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,8000,'medium',{signal:controller.signal,source:'plannedPeerPositions'});
     return exactTripPosition(response,{tripId:p.tripId,line:p.line,
      order:'',scheduledGap:0,departureSeconds:p.startSeconds,referenceStopId:'',serviceDate:p.date,startInstants:p.startInstants});
    }catch{return null;}
@@ -128,11 +135,13 @@ export function usePlannedPeerPositions(args:{
    ].map(v=>[JSON.stringify([selectedTripId(v),scheduledTripStart(v)]),v])).values()],
     updatedAt:received,loading:false}));
   });
-  return()=>{alive=false;controller.abort();};
- // One immediate fetch on selection and then at most once per minute.
+  };
+  peerRefresh.current=refresh;
+  return()=>{alive=false;controller.abort();if(peerRefresh.current===refresh)peerRefresh.current=null;};
+ // Runs after the own-line snapshot in the shared cycle.
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[key,candidatesKey,minute,token]);
- const current=remote.key===key?[...features,...remote.values]:features;
+ },[key,candidatesKey,token,livePositionStore,peerRefresh]);
+ const current=allLocal;
  const find=(side:Side,peer:PlannedPeer|null)=>{
   if(!peer)return {feature:null,tripId:'',source:'none' as const,reason:'none' as const};
   const available=routes[side];
