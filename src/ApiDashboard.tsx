@@ -42,15 +42,15 @@ export default function ApiDashboard(){
   <nav aria-label="Přehledy Golemio" className="apiActions">{(['overview','days','groups','events'] as const).map((id,i)=><button type="button" key={id} className="quiet" aria-pressed={page===id} onClick={()=>setPage(id)}>{['Přehled','Denní historie','Podle účelu','Požadavky'][i]}</button>)}</nav>
   {report&&page==='overview'&&<>
   <h3>Dnes · místní spotřeba</h3>
-  <div className="apiKpis"><div><small>Úspěšnost HTTP</small><strong>{percent(daily.successRate)}</strong></div><div><small>Využití cache / sloučení</small><strong>{percent(daily.reuseRate)}</strong></div><div><small>Události bez dalšího HTTP</small><strong>{fmt(daily.reused)}</strong></div><div><small>Všechny evidované události</small><strong>{fmt(daily.events)}</strong></div></div>
-  <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Využití cache a sloučení = jejich podíl mezi HTTP, cache a sloučenými událostmi; odmítnuté se do tohoto podílu nepočítají.</p>
+  <div className="apiKpis"><div><small>Úspěšnost HTTP</small><strong>{percent(daily.successRate)}</strong></div><div><small>Podíl událostí bez HTTP</small><strong>{percent(daily.reuseRate)}</strong></div><div><small>Události bez dalšího HTTP</small><strong>{fmt(daily.reused)}</strong></div><div><small>Všechny evidované události</small><strong>{fmt(daily.events)}</strong></div></div>
+  <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Využití cache a sloučení = jejich podíl mezi HTTP, cache a sloučenými událostmi; odmítnuté se do tohoto podílu nepočítají. Opakované HTTP pokusy jsou zahrnuty; nejde o procento ušetřených logických požadavků.</p>
   <div className="apiKpis">
    <div><small>HTTP pokusy</small><strong>{fmt(today.http)}</strong></div>
    <div><small>Úspěšné</small><strong className="apiPositive">{fmt(today.successes)}</strong></div>
    <div><small>Chyby / z toho 429</small><strong>{fmt(today.errors)} / {fmt(today.rateLimited)}</strong></div>
    <div><small>Cache / sloučeno</small><strong>{fmt(today.cache)} / {fmt(today.coalesced)}</strong></div>
    <div><small>Zrušené HTTP</small><strong>{fmt(today.aborted)}</strong></div>
-   <div><small>Odmítnuto před HTTP</small><strong>{fmt(today.rejected)}</strong></div>
+   <div><small>Odmítnuté logické požadavky</small><strong>{fmt(today.rejected)}</strong></div>
   </div>
   <p className="hint">Každý skutečně zahájený pokus se eviduje jednou po dokončení. Cache, sloučené a odmítnuté požadavky nejsou další HTTP pokusy. Přerušení a timeout mohou již spotřebovat kvótu.</p>
   <h3>Odezva · posledních 24 h</h3>
@@ -66,8 +66,8 @@ export default function ApiDashboard(){
   </div>}
   </>}
   {report&&page==='days'&&<section aria-label="Denní historie"><h3>Denní souhrny · 90 dní</h3>
-   <div className="apiTableWrap"><table><thead><tr><th>Den</th><th>HTTP</th><th>OK</th><th>Chyby</th><th>429</th><th>Cache</th><th>Slouč.</th><th>Ø ms</th></tr></thead><tbody>
-    {report?.days.map(day=><tr key={day.day}><td>{day.day}</td><td>{fmt(day.http)}</td><td>{fmt(day.successes)}</td><td>{fmt(day.errors)}</td><td>{fmt(day.rateLimited)}</td><td>{fmt(day.cache)}</td><td>{fmt(day.coalesced)}</td><td>{fmt(day.timed?Math.round(day.totalMs/day.timed):null)}</td></tr>)}
+   <div className="apiTableWrap"><table><thead><tr><th>Den</th><th>HTTP</th><th>OK</th><th>Chyby</th><th>429</th><th>Cache</th><th>Slouč.</th><th>Zruš. HTTP</th><th>Odmítn.</th><th>Ø ms</th></tr></thead><tbody>
+    {report?.days.map(day=><tr key={day.day}><td>{day.day}</td><td>{fmt(day.http)}</td><td>{fmt(day.successes)}</td><td>{fmt(day.errors)}</td><td>{fmt(day.rateLimited)}</td><td>{fmt(day.cache)}</td><td>{fmt(day.coalesced)}</td><td>{fmt(day.aborted)}</td><td>{fmt(day.rejected)}</td><td>{fmt(day.timed?Math.round(day.totalMs/day.timed):null)}</td></tr>)}
    </tbody></table></div>
    {!report?.days.length&&<p className="hint">Zatím žádné záznamy.</p>}
   </section>}
