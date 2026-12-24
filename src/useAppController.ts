@@ -351,7 +351,7 @@ export function useAppController(){
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
   stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,
   remainingToCurrent:autoTravelIndex===null?null:remainingTo(autoTravelIndex),
-  remainingToTarget:remainingTo,leadSeconds:neighbourSettings.autoOpenSeconds
+  remainingToTarget:remainingTo,leadSeconds:30
  }):null;
  // Resolve the next target ahead of time for static GTFS/peer-history warmup.
  // This does not affect the later automatic OPEN threshold.
@@ -359,7 +359,7 @@ export function useAppController(){
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
   stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode,
   remainingToCurrent:null,remainingToTarget:remainingTo,
-  leadSeconds:neighbourSettings.autoOpenSeconds,prefetchOnly:true
+  leadSeconds:30,prefetchOnly:true
  }):null;
  const autoNeighbourReady=autoTarget!==null;
  // Adjacent joining stops: change target only once actual arrival at the
@@ -371,13 +371,13 @@ export function useAppController(){
   !confirmedBeyondStop(evidence,pinnedAutoNeighbour.index);
  const effectivePinnedAutoIndex=pinnedStillActive?pinnedAutoNeighbour!.index:null;
  const effectiveAutoNeighbourIndex=transferAuto?autoTarget!.index:
-  effectivePinnedAutoIndex??autoTarget?.index??autoPrefetchTarget?.index??displayedIndex;
+  effectivePinnedAutoIndex??autoTarget?.index??autoPrefetchTarget?.index??null;
  const stopNeighbours=useStopNeighbours({
   enabled:neighbourSettings.enabled&&!!active,token:token.trim(),now,
   ownFeature:chosen,ownTripId:tripId,stops:trip.stops,rawTrip:trip.raw,knownFeatures:features,staticDate:planDate,currentIndex:displayedIndex,
   requestedIndex:neighbourIndex??effectiveAutoNeighbourIndex,settings:neighbourSettings,
   panelActive:!settings&&!diagnostics&&(neighbourIndex!==null||effectivePinnedAutoIndex!==null),
-  prefetchActive:neighbourSettings.mode!=='off'&&!settings&&!diagnostics
+  prefetchActive:neighbourSettings.mode!=='off'&&!settings&&!diagnostics&&autoTravelIndex!==null&&(autoTarget!==null||autoPrefetchTarget!==null)
  });
  const highlightedStop=displayedIndex!==null?trip.stops[displayedIndex]:undefined;
  const highlightedTime=highlightedStop?.departure||highlightedStop?.arrival||'';
