@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import type {ReactNode} from 'react';
 import type {NeighbourResult,NeighbourSettings} from './stopNeighbours.ts';
 import {formatNeighbourDelay} from './stopNeighbours.ts';
 import {emptyStableNeighbours,reconcileNeighbours} from './stableNeighbours.ts';
@@ -10,14 +11,14 @@ import {observationQuality} from './telemetry.ts';
 import {datedTripKey} from './datedDepartures.ts';
 
 type Props={
- clockNow?:number;data:NeighbourResult|null;loading:boolean;error:string;updatedAt:number;
+ refreshControl?:ReactNode;clockNow?:number;data:NeighbourResult|null;loading:boolean;error:string;updatedAt:number;
  liveIncomplete?:boolean;
  ownLine:string;ownOrder:string;ownVehicle:string;
  colourOrder:NeighbourSettings['colourOrder'];
  tolerance:number;hysteresis:number;
 };
 export default function StopNeighbours({
- data,clockNow,loading,error,updatedAt,ownLine,ownOrder,ownVehicle,liveIncomplete=false,
+ data,clockNow,refreshControl,loading,error,updatedAt,ownLine,ownOrder,ownVehicle,liveIncomplete=false,
  colourOrder,tolerance,hysteresis
 }:Props){
  const [stable,setStable]=useState(emptyStableNeighbours);
@@ -119,8 +120,8 @@ export default function StopNeighbours({
   {timeline.length>0&&<div className="sn-rows" ref={rowsRef}>{timeline.map(x=>x.node)}</div>}
   <div className="sn-fixed-status" role="status" title={error||notice.detail}>
    <span>{loading?(timeline.length?'Aktualizuji…':'Načítám…'):error?'Výpadek · '+notice.text:notice.text}{error&&<small className="sn-status-detail">{error}</small>}</span>
-   <span title="Stáří posledního dokončeného načtení">{updatedAt>0?Math.max(0,Math.floor((clock-updatedAt)/1000))+' s':'—'}</span>
+   {refreshControl??<span title="Stáří posledního dokončeného načtení">{updatedAt>0?Math.max(0,Math.floor((clock-updatedAt)/1000))+' s':'—'}</span>}
   </div>
-  <details className="sn-legend"><summary>Vysvětlivky</summary><small>LIVE: čerstvé měření · POSL.: poslední známé měření · JŘ: plánovaný čas. Šipky ukazují pořadí podle JŘ; čas vpravo je rozdíl vůči vlastnímu spoji.</small></details>
+  <details className="sn-legend"><summary aria-label="Vysvětlivky okolních spojů" title="Vysvětlivky">ⓘ</summary><small>LIVE: čerstvé měření · POSL.: poslední známé měření · JŘ: plánovaný čas. Šipky ukazují pořadí podle JŘ; čas vpravo je rozdíl vůči vlastnímu spoji.</small></details>
  </div>;
 }
