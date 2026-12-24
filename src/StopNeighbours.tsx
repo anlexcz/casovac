@@ -1,11 +1,12 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {NeighbourResult,NeighbourSettings} from './stopNeighbours.ts';
 import {formatNeighbourDelay} from './stopNeighbours.ts';
-import {emptyStableNeighbours,reconcileNeighbours,NEIGHBOUR_VISUAL_RETAIN_MS} from './stableNeighbours.ts';
+import {emptyStableNeighbours,reconcileNeighbours} from './stableNeighbours.ts';
 import {orderColour,scheduledSeconds,predictedArrivalClock} from './neighbourOrderColour.ts';
 import type {OrderColour} from './neighbourOrderColour.ts';
 import {neighbourBoardNotice} from './neighbourPanelStatus.ts';
 import './stopNeighbours.css';
+import {observationQuality} from './telemetry.ts';
 import {datedTripKey} from './datedDepartures.ts';
 
 type Props={
@@ -33,18 +34,21 @@ export default function StopNeighbours({
   // stay visible, including when they pass the platform or cease reporting.
   setStable(old=>reconcileNeighbours(old,incoming,updatedAt,!loading,Date.now()));
  },[data,updatedAt,loading]);
- if(data?.ownSchedule){
-  if(data.ownDelay!==null)lastOwn.current={data,lastLiveAt:Date.now()};
-  else if(lastOwn.current?.data.ownSchedule!==data.ownSchedule)
-   lastOwn.current={data,lastLiveAt:null};
- }
+ useEffect(()=>{
+  if(!data?.ownSchedule)return;
+  if(data.ownDelay!==null&&data.ownObservedAt!=null)lastOwn.current={data,lastLiveAt:data.ownObservedAt};
+  else if(lastOwn.current?.data.ownSchedule!==data.ownSchedule)lastOwn.current={data,lastLiveAt:null};
+ },[data]);
  const ownData=data?.ownSchedule?data:lastOwn.current?.data??null;
  const ownSchedule=ownData?.ownSchedule??'';
  const ownSeconds=scheduledSeconds(ownSchedule);
  const ownCache=lastOwn.current;
- const ownDelay=data?.ownDelay!==null&&data?.ownDelay!==undefined?data.ownDelay:
-  ownCache?.data.ownSchedule===ownSchedule&&ownCache.lastLiveAt!==null&&
-  clock-ownCache.lastLiveAt<NEIGHBOUR_VISUAL_RETAIN_MS?ownCache.data.ownDelay:null;
+ const ownMeasurement=data?.ownDelay!=null&&data.ownObservedAt!=null?{data,lastLiveAt:data.ownObservedAt}:ownCache;
+ const ownQuality=observationQuality(ownMeasurement?.lastLiveAt??null,clock);
+ const ownDelay=ownMeasurement?.data.ownSchedule===ownSchedule&&(ownQuality==='fresh'||ownQuality==='last-known')?ownMeasurement.data.ownDelay:null;
+ const quality=(entry:(typeof stable.entries)[number])=>observationQuality(entry.lastLiveAt,clock);
+ const usable=(entry:(typeof stable.entries)[number])=>quality(entry)==='fresh'||quality(entry)==='last-known';
+ const source=(q:string)=><span className={'sn-plan-tag sn-source-'+q}>{q==='fresh'?'LIVE':q==='last-known'?'POSL.':'JŘ'}</span>;
  const rowsRef=useRef<HTMLDivElement>(null);
  const previousRects=useRef(new Map<string,number>());
  useLayoutEffect(()=>{
@@ -65,11 +69,11 @@ export default function StopNeighbours({
  });
  const service=(entry:(typeof stable.entries)[number])=>{
   const row=entry.row;
-  const difference=ownSeconds!==null&&ownDelay!==null&&row.delay!==null&&entry.lastLiveAt!==null&&clock-entry.lastLiveAt<NEIGHBOUR_VISUAL_RETAIN_MS?
+  const difference=ownSeconds!==null&&ownDelay!==null&&row.delay!==null&&usable(entry)?
    row.scheduledSeconds+row.delay-(ownSeconds+ownDelay):null;
-  const relativeSeconds=ownSeconds===null?null:row.scheduledSeconds+(entry.lastLiveAt!==null&&clock-entry.lastLiveAt<NEIGHBOUR_VISUAL_RETAIN_MS?row.delay??0:0)-(ownSeconds+(ownDelay??0));
-  const stale=entry.missingCycles>0||entry.lastLiveAt!==null&&clock-entry.lastLiveAt>=60000;
-  const expired=entry.lastLiveAt!==null&&clock-entry.lastLiveAt>=NEIGHBOUR_VISUAL_RETAIN_MS;
+  const relativeSeconds=ownSeconds===null?null:row.scheduledSeconds+(usable(entry)?row.delay??0:0)-(ownSeconds+(ownDelay??0));
+  const stale=quality(entry)==='last-known';
+  const expired=!usable(entry);
   const previous=colours.current.get(datedTripKey(row.tripId,row.serviceDate))??'neutral';
   const tone=colourOrder&&!expired?
    orderColour(row.relative,difference,tolerance,previous,hysteresis):'neutral';
@@ -95,7 +99,8 @@ export default function StopNeighbours({
      tone==='good'?'Odhadované pořadí odpovídá JŘ':
      tone==='risk'?'Odhadované pořadí se může obrátit':
      tone==='uncertain'?'Příjezdy jsou časově blízko':'Aktuální odchylka'}>
-    {row.delay===null||expired?<span className="sn-plan-tag" title="Odchylka není ověřena, zobrazený čas je podle jízdního řádu">JŘ</span>:<span>{formatNeighbourDelay(row.delay)}</span>}
+    {source(row.delay===null?'unknown':quality(entry))}
+    {!expired&&row.delay!==null&&<span>{formatNeighbourDelay(row.delay)}</span>}
     {estimated!==null&&<span className="sn-estimated" title={'Předpokládaný příjezd '+estimated}>({estimated})</span>}
    </span>
    <time className="sn-time" title={estimated??row.scheduled}>{relativeSeconds===null?'—':formatNeighbourDelay(relativeSeconds)}</time>
@@ -105,24 +110,22 @@ export default function StopNeighbours({
   <span className="sn-arrow sn-arrow-same">→</span>
   <span className="sn-badge">{ownLine}/{ownOrder}</span>
   <span className="sn-vehicle">{ownVehicle?'#'+ownVehicle:'—'}</span>
-  <span className="sn-delay sn-tone-neutral">{ownDelay===null?'—':formatNeighbourDelay(ownDelay)}</span>
+  <span className="sn-delay sn-tone-neutral">{source(ownDelay===null?'unknown':ownQuality)}{ownDelay!==null&&formatNeighbourDelay(ownDelay)}</span>
   <time className="sn-time" title={ownSchedule}>0:00</time>
  </div>;
  const notice=neighbourBoardNotice({ready:!!data,loading,error,rows:stable.entries.length,
-  ownLive:ownDelay!==null,verifiedPeers:stable.entries.filter(e=>e.missingCycles===0&&e.lastLiveAt!==null&&clock-e.lastLiveAt<60000&&e.row.delay!==null).length,
+  ownLive:ownDelay!==null&&ownQuality==='fresh',verifiedPeers:stable.entries.filter(e=>e.missingCycles===0&&quality(e)==='fresh'&&e.row.delay!==null).length,
   liveIncomplete});
  const ordered=stable.entries.map(entry=>({entry,time:entry.row.scheduledSeconds+
-  (entry.lastLiveAt!==null&&clock-entry.lastLiveAt<NEIGHBOUR_VISUAL_RETAIN_MS?entry.row.delay??0:0)}));
+  (usable(entry)?entry.row.delay??0:0)}));
  const ownTime=ownSeconds===null?null:ownSeconds+(ownDelay??0);
  const timeline=[...ordered.map(x=>({time:x.time,node:service(x.entry)})),
   ...(ownTime===null?[]:[{time:ownTime,node:own}])].sort((a,b)=>a.time-b.time);
  return <div className="sn-panel" aria-label="Okolní spoje na stejné nástupní hraně">
   {timeline.length>0&&<div className="sn-rows" ref={rowsRef}>{timeline.map(x=>x.node)}</div>}
-  {stable.entries.length?<>
-   {notice.kind==='partial'&&<p className="sn-coverage" role="status"><span className="sn-plan-tag">JŘ</span> {notice.text}. {notice.detail}</p>}
-  </>:<p className={'sn-status sn-status-'+notice.kind} role="status">
-   <span className="sn-status-icon" aria-hidden="true">{notice.kind==='none'?'✓':notice.kind==='loading'?'…':notice.kind==='error'?'!':'i'}</span>
-   <span><strong>{notice.text}</strong><small>{notice.detail}</small></span>
-  </p>}
+  <div className="sn-fixed-status" role="status" title={error||notice.detail}>
+   <span>{loading?(timeline.length?'Aktualizuji…':'Načítám…'):error?'Výpadek · '+notice.text:notice.text}</span>
+   <span>{updatedAt>0?Math.max(0,Math.floor((clock-updatedAt)/1000))+' s':'—'}</span>
+  </div>
  </div>;
 }
