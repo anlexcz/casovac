@@ -449,7 +449,7 @@ export function useStopNeighbours(args:{
   })();
   return()=>{active=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[enabled,token,key,routeKey,refreshCycle]);
+ },[enabled,token,key,routeKey,refreshCycle,!!readyBoard]);
 
  // Do not publish partial route enrichment: calculate from one completed
  // snapshot and prepare exact-trip geometry for both nearby scheduled rows
@@ -572,12 +572,13 @@ export function useStopNeighbours(args:{
  }
  const activeState=boardState.key===key?boardState:null;
  const refreshing=enabled&&(!!activeState?.loading||livePending||detailPending||transitionPending);
+ const incomplete=!!readyBoard&&!complete;
  useEffect(()=>{
   if(enabled&&complete&&!refreshing&&!activeState?.error&&!liveIncomplete)setCompletedAt({key,at:Date.now()});
  },[enabled,key,complete,refreshing,activeState?.at,activeState?.error,liveIncomplete,refreshCycle]);
  busy.current=refreshing;
  return {result,gate,probeDepartureBoard,complete,liveIncomplete,refresh:()=>requestRefresh(true),
   loading:refreshing,
-  error:activeState?.error||(liveIncomplete?'Část živých poloh není dostupná.':''),
+  error:activeState?.error||(liveIncomplete?'Část živých poloh není dostupná.':incomplete&&!refreshing?'Načtení není úplné. Zkus obnovit data.':''),
   updatedAt:completedAt.key===key?completedAt.at:0};
 }
