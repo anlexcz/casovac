@@ -84,7 +84,14 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   setNeighbourIndex(null);
   setPinnedAutoNeighbour(null);
  };
- const openStopSheet=(i:number)=>{if(sheetOpen&&sheetIndex===i)closeNeighbourSheet();else setNeighbourIndex(i);};
+ const openStopSheet=(i:number)=>{
+  if(!neighbourSettings.enabled||!trip.stops[i])return;
+  if(sheetOpen&&sheetIndex===i){closeNeighbourSheet();return;}
+  // A deliberate manual selection supersedes the previous automatic pin.
+  if(pinnedAutoNeighbour)setPinnedAutoNeighbour(null);
+  if(sheetOpen&&sheetIndex!==null)setDismissedStop(sheetKey);
+  setNeighbourIndex(i);
+ };
  const manualSheet=neighbourSettings.enabled&&neighbourIndex!==null&&!settings&&!diagnostics;
  const manualIdle=useNeighbourIdleTimeout(
   manualSheet,tripId+'|'+String(neighbourIndex),neighbourSettings.manualCloseSeconds,
