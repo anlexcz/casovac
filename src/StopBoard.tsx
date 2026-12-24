@@ -131,7 +131,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
   };
  },[currentIndex,tripId,stops,expanded,animate,terminalWaiting]);
  if(!current)return null;
- return <div className="boardStack" ref={stack}>
+ return <div className="boardStack mainStopBoard" ref={stack} role="group" aria-label="Zastávkový jízdní řád">
   <div ref={activeCard} className={'activeDeparture '+clock+' sb-current-interactive'}
    role="button" tabIndex={0} aria-expanded={neighbourIndex===index} aria-label={'Okolní spoje: '+current.name+', čas podle jízdního řádu '+formatStopTime(current.departure||current.arrival)+', časový rozdíl '+(neutralClock?'nedostupný':signed(remaining))}
    onClick={()=>onOpenStop(index!)}
@@ -146,8 +146,8 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
   {shown.map(entry=>{
    const {stop,index:n,continuation:isNext,changeTo,localIndex}=entry;
    return <Fragment key={(isNext?'next-':'current-')+n}>
-    {changeTo&&!visualBoundary&&<div className="chainTransitionNote">↳ Dále jako linka {changeTo}</div>}
-    <div data-stop-index={n} className="upcomingStop">
+    {changeTo&&!visualBoundary&&<div className="chainTransitionNote"><span aria-hidden="true">↳</span> Dále jako linka <strong>{changeTo}</strong></div>}
+    <div data-stop-index={n} className={"upcomingStop"+(!isNext&&neighbourIndex===localIndex?" upcomingStopOpen":"")}>
      {isNext?(
       <div className="upcomingButton chainUpcoming">
        <span className="upcomingName">{stop.name}{!isNext&&marker(connectionMarkers[localIndex])}</span>
@@ -163,7 +163,7 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     {!isNext&&<InlineNeighbour key={tripId+'|'+localIndex} open={neighbourIndex===localIndex}>{neighbourIndex===localIndex?neighbourContent:null}</InlineNeighbour>}
    </Fragment>;
   })}
-  {allStops.length-currentIndex-1>6&&<button type="button" className="moreStops" onClick={onExpand}>
+  {allStops.length-currentIndex-1>6&&<button type="button" className="moreStops" aria-expanded={expanded} onClick={onExpand}>
    {expanded?'Zobrazit méně':'Zobrazit dalších '+Math.max(0,allStops.length-currentIndex-7)+' zastávek'}
    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>}
