@@ -10,7 +10,7 @@ type Props={
  remainingSeconds:number|null;countdownTotalSeconds:number;onInteraction:()=>void;onClose:()=>void;onRefresh:()=>void;
 };
 export default function StopNeighbourSheet({
- open,stopKey,name,platformCode,data,updatedAt,loading,error,liveIncomplete,colourOrder,tolerance,hysteresis,ownLine,ownOrder,ownVehicle,remainingSeconds,countdownTotalSeconds,onInteraction,onClose,onRefresh
+ open,stopKey,name,data,updatedAt,loading,error,liveIncomplete,colourOrder,tolerance,hysteresis,ownLine,ownOrder,ownVehicle,remainingSeconds,countdownTotalSeconds,onInteraction,onClose,onRefresh
 }:Props){
  const [ageNow,setAgeNow]=useState(Date.now());
  useEffect(()=>{
@@ -28,6 +28,7 @@ export default function StopNeighbourSheet({
   <section className="sn-sheet" role="region" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();onClose();}}}
    onPointerDown={onInteraction} onWheel={onInteraction} onTouchMove={onInteraction}
    aria-label={'Okolní spoje: '+name}>
+   {countdownRatio!==null&&<div className="sn-sheet-timer" role="progressbar" aria-label="Čas do automatického zavření" aria-valuemin={0} aria-valuemax={countdownTotalSeconds} aria-valuenow={Math.max(0,Math.ceil(remainingSeconds!))}><div className="sn-sheet-timer-fill" style={{transform:'scaleX('+countdownRatio+')'}}/></div>}
    <div className="sn-sheet-body">
     <StopNeighbours key={stopKey} data={data} clockNow={ageNow} updatedAt={updatedAt} loading={loading} error={error} liveIncomplete={liveIncomplete}
      colourOrder={colourOrder} tolerance={tolerance} hysteresis={hysteresis}
