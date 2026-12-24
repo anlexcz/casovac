@@ -72,3 +72,29 @@ body, button, input, select, textarea { font-family: var(--font-ui); }
 #root .settingsOverflow button,#root .settingsOverflow a{padding:8px 12px}
 #root .settingsOverflow small{font-weight:400;color:var(--anlex-muted)}
 @media(prefers-reduced-motion:reduce){#root .settingsToggle input[type=checkbox]::before{transition:none}}
+
+/* CAS-12e — flat local API dashboard. */
+#root .apiDashboard{border:0;box-shadow:none;padding:10px 0;min-width:0}
+#root .apiDashboard h3{font-size:14px;font-weight:600;margin:16px 0 6px}
+#root .apiDashboard .hint{font-size:12px}
+#root .apiHeadline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px 0;border-bottom:1px solid var(--anlex-border)}
+#root .apiHeadline>div{display:flex;flex-direction:column;min-width:0;gap:2px}
+#root .apiHeadline small{font-size:12px;color:var(--anlex-muted);font-weight:400}
+#root .apiHeadline strong{font-family:var(--font-display);font-size:clamp(28px,8vw,40px);font-weight:400;line-height:1.1;font-variant-numeric:tabular-nums}
+#root .apiHeadline em{font:400 12px var(--font-ui);color:var(--anlex-muted)}
+#root .apiMetricRow{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0;font-size:13px;border-bottom:1px solid #ffffff0b}
+#root .apiMetricRow>span{min-width:0;color:var(--anlex-muted)}
+#root .apiMetricRow strong{font-weight:600;text-align:right;font-variant-numeric:tabular-nums;flex-shrink:0}
+#root .apiMetricWarning{color:#f47779}
+#root .apiUsageBar{display:flex;height:8px;gap:2px;margin:8px 0}
+#root .apiUsage-http{background:#8998aa}
+#root .apiUsage-cache{background:#62bca0}
+#root .apiUsage-coalesced{background:#c9a76b}
+#root .apiUsageLegend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--anlex-muted)}
+#root .apiUsageLegend span{display:inline-flex;align-items:center;gap:4px}
+#root .apiUsageLegend i{width:8px;height:8px;display:inline-block}
+#root .apiMetricHelp{border:0;padding:4px 0;font-size:12px;color:var(--anlex-muted)}
+#root .apiMetricHelp summary{cursor:pointer;min-height:44px;align-content:center}
+#root .apiDashboard .apiActions{gap:4px;flex-wrap:wrap}
+#root .apiDashboard .apiActions button{font-size:12px;min-height:44px}
+#root .apiDashboard .apiTableWrap{max-width:100%;overflow-x:auto}
