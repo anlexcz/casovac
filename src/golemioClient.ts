@@ -156,7 +156,8 @@ export class GolemioCoordinator{
   const key=JSON.stringify([token,url]),now=this.now(),source=options.source??'golemioClient';
   this.expire();
   const old=this.cache.get(key);
-  if(old&&ttlMs>0&&now-old.at<ttlMs){
+  // A fresh cache hit must not bypass an already running forced refresh.
+  if(old&&ttlMs>0&&now-old.at<ttlMs&&!this.jobs.has(key)){
    recordNetworkEvent({source,url,kind:'cache',ttlMs});return Promise.resolve(old.value as T);
   }
   if(now<this.cooldownUntil){

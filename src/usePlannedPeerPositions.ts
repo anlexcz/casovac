@@ -47,7 +47,7 @@ export function usePlannedPeerPositions(args:{
  // physical peer must not be forgotten at every stop transition.
  const sideDates={ahead:ahead?.serviceDate??date,behind:behind?.serviceDate??date};
  const sideKey=(side:Side,peer:PlannedPeer|null)=>datedTripKey(peer?.tripId??'',sideDates[side]);
- const key=ready?JSON.stringify([date,sideKey('ahead',ahead),sideKey('behind',behind)]):'';
+ const key=ready?JSON.stringify([token,date,sideKey('ahead',ahead),sideKey('behind',behind)]):'';
  const dutyRefresh=Math.floor(now/300000);
  const [candidates,setCandidates]=useState<CandidateSet>({key:'',ahead:[],behind:[],verified:false});
  const [remote,setRemote]=useState<{key:string;values:Feature[];updatedAt:number;loading:boolean}>({
@@ -83,7 +83,7 @@ export function usePlannedPeerPositions(args:{
   behind:candidates.key===key?candidates.behind:[]
  }),[candidates,key]);
  const jobs=(['ahead','behind'] as const).flatMap(side=>routes[side].map(p=>({...p,date:sideDates[side]})));
- const candidatesKey=JSON.stringify(jobs.map(p=>datedTripKey(p.tripId,p.date)));
+ const candidatesKey=JSON.stringify(jobs.map(p=>[datedTripKey(p.tripId,p.date),p.line,p.startInstants]));
  const shared=jobs.flatMap(j=>livePositionStore.trip({date:j.date,tripId:j.tripId,line:j.line,startInstants:j.startInstants??[]},now));
  const allLocal=[...features,...shared,...(remote.key===key?remote.values:[])];
  // One shared observation store for all panels. Original origin timestamps
@@ -110,7 +110,7 @@ export function usePlannedPeerPositions(args:{
   // Prefer existing line snapshot when it is fresh. Fetch only missing
   // exact trips, including a successor that crossed a route boundary.
   const refresh=async()=>{
-  if(!alive)return;
+  if(!alive||document.hidden)return;
   const generation=livePositionStore.captureGeneration();
   const missing=distinct.filter(p=>!unique(livePositionStore.trip({date:p.date,tripId:p.tripId,line:p.line,startInstants:p.startInstants??[]}),p.tripId,p.line,Date.now(),p.startInstants));
   setRemote(old=>({key,values:old.key===key?old.values:[],updatedAt:old.key===key?old.updatedAt:0,loading:!!missing.length}));
