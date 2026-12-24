@@ -199,7 +199,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     {highlightedStop&&displayedIndex!==null?
      <StopBoard neighboursEnabled={neighbourSettings.enabled} stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
-      neighbourIndex={sheetOpen?sheetIndex:null} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
+      neighbourIndex={sheetOpen?sheetIndex:null} neighbourPlatformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
    stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
    data={verifiedNeighbourData} updatedAt={verifiedNeighbourData?stopNeighbours.updatedAt:0}
    colourOrder={neighbourSettings.colourOrder} tolerance={neighbourSettings.orderToleranceSeconds}
