@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {GpsFix} from './position';
 import {distanceMeters} from './position';
+import {scrub} from './diagnosticScrub.ts';
 
 export type RecordEvent={
  kind:'api'|'api_error'|'trip'|'gps'|'note'|'decision'|'chain';
@@ -39,22 +40,10 @@ async function write(value:RecorderSession|null):Promise<void>{
   const t=db.transaction(STORE,'readwrite');
   if(value)t.objectStore(STORE).put(value,KEY);else t.objectStore(STORE).delete(KEY);
   t.oncomplete=()=>{db.close();resolve();};
-  t.onerror=()=>{db.close();reject(t.error??new Error('Uložení záznamu selhalo.'));};
+  t.onerror=t.onabort=()=>{db.close();reject(t.error??new Error('Uložení záznamu selhalo.'));};
  });
 }
-function scrub(value:unknown):unknown{
- if(Array.isArray(value))return value.map(scrub);
- if(value&&typeof value==='object'){
-  const clean:Record<string,unknown>={};
-  for(const [key,item] of Object.entries(value)){
-   if(/token|secret|authorization|api.?key|cookie|password|credential|headers/i.test(key))continue;
-   clean[key]=scrub(item);
-  }
-  return clean;
- }
- if(typeof value==='string')return value.replace(/([?&](?:access_token|token|api[_-]?key|key|secret|password)=)[^&#\s]+/gi,'$1[redacted]').replace(/\bBearer\s+[^\s,;]+/gi,'Bearer [redacted]');
- return value;
-}
+
 function exportFile(session:RecorderSession){
  const exportCopy=structuredClone(session);
  // Raw Golemio snapshots are retained. Never export a private token.
@@ -88,13 +77,14 @@ export function useRecorder(){
   return()=>{active=false;};
  },[]);
  const start=useCallback((line:string,order:string,includePhoneCoordinates:boolean,testScenario:'gps-off'|'gps-remote'|'gps-onboard'='gps-off')=>{
-  if(!ready||error)return;
+  if(!ready||ref.current)return;
+  setError('');
   const time=new Date().toISOString();lastGpsWrite.current=0;
   safeSave({schema:'casovac-diagnostics-v1',id:time+'-'+line+'-'+order,startedAt:time,endedAt:null,
    target:{line,order},options:{includePhoneCoordinates,pollMs:20000,testScenario},events:[],state:'recording',limits:{maxEvents:MAX}});
- },[ready,error,safeSave]);
+ },[ready,safeSave]);
  const stop=useCallback(()=>{const old=ref.current;if(old?.state==='recording')safeSave({...old,state:'stopped',endedAt:new Date().toISOString()});},[safeSave]);
- const discard=useCallback(()=>safeSave(null),[safeSave]);
+ const discard=useCallback(()=>{setError('');safeSave(null);},[safeSave]);
  const append=useCallback((kind:RecordEvent['kind'],data:unknown)=>{
   const old=ref.current;if(!old||old.state!=='recording')return;
   const current=Date.now(),events=[...old.events,{kind,receivedAt:new Date(current).toISOString(),receivedAtMs:current,data:scrub(data)}];
