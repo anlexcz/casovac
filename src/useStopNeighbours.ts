@@ -11,6 +11,7 @@ import {validServiceDate,pragueDate,gtfsSeconds} from './serviceClock.ts';
 import {scheduledTripStart} from './tripServiceDate.ts';
 import {golemioJson} from './golemioClient.ts';
 import {NEIGHBOUR_POLL_MS,NEIGHBOUR_RETAIN_MS} from './pollingCadence.ts';
+import {dwellSeconds} from './stopNeighbours.ts';
 import type {NeighbourSettings} from './stopNeighbours.ts';
 import {departureBoardUrl,parseNeighbourBoard,boardTripKey,boardIsOwnTrip,boardLiveFeature} from './stopNeighbourBoard.ts';
 import {staticNeighbourBoard} from './staticNeighbourBoard.ts';
@@ -292,7 +293,7 @@ export function useStopNeighbours(args:{
    golemioJson<DepartureBoard>(departureBoardUrl([selectedStopId]),token,manualCycle.current===refreshCycle?0:interval,'medium',{signal:controller.signal,source:manualCycle.current===refreshCycle?'neighbourManualBoard':'neighbourBoard'}):
    Promise.reject(Error('Bez statického PID GTFS nelze načíst odjezdy bez API klíče.'));
   const source=ownSeconds===null||!date?fallback():
-   staticNeighbourBoard(selectedStopId,date,ownSeconds).catch(fallback);
+   staticNeighbourBoard(selectedStopId,date,ownSeconds,pidStatic,stop?dwellSeconds(stop):0).catch(fallback);
   void source.then(body=>{
    const at=Date.now();
    recordNeighbourDiagnostic({
@@ -344,7 +345,7 @@ export function useStopNeighbours(args:{
      const secs=gtfsSeconds(item.arrival||item.departure||'');
      if(secs===null)return null;
      try{
-      const board=await staticNeighbourBoard(item.id,date,secs);
+      const board=await staticNeighbourBoard(item.id,date,secs,pidStatic,dwellSeconds(item));
       if(alive)boardCache.set(cacheKey,{board,at:Date.now()});
       return board;
      }catch{return null;}
@@ -485,10 +486,10 @@ export function useStopNeighbours(args:{
    !!d.stop?.id&&physical.has(d.stop.id)&&[0,3,11].includes(d.route?.type??-1)&&
    !!d.trip?.id&&!boardIsOwnTrip(d,ownTripId,date));
   const byDistance=(a:typeof departures[number],b:typeof departures[number])=>
-   Math.abs((a.scheduledSeconds??ownSeconds)-ownSeconds)-
-   Math.abs((b.scheduledSeconds??ownSeconds)-ownSeconds);
+   Math.max(0,ownSeconds-(a.scheduledSeconds??ownSeconds),(a.scheduledSeconds??ownSeconds)-ownSeconds-dwellSeconds(effectiveStop))-
+   Math.max(0,ownSeconds-(b.scheduledSeconds??ownSeconds),(b.scheduledSeconds??ownSeconds)-ownSeconds-dwellSeconds(effectiveStop));
   const scheduled=departures.filter(d=>
-   Math.abs((d.scheduledSeconds??ownSeconds)-ownSeconds)<=300).sort(byDistance);
+   (d.scheduledSeconds??ownSeconds)>=ownSeconds-300&&(d.scheduledSeconds??ownSeconds)<=ownSeconds+dwellSeconds(effectiveStop)+300).sort(byDistance);
   const observed=departures.filter(d=>liveIds.has(d.trip?.id??'')).sort(byDistance);
   const allCandidates=[...new Map([...observed,...scheduled].map(d=>[boardTripKey(d),d])).values()];
   const candidateRows=allCandidates.slice(0,40);
