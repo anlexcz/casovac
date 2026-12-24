@@ -31,7 +31,7 @@ import {usePlannedPeerPositions} from './usePlannedPeerPositions.ts';
 import {resolvePlannedLiveHeadways} from './plannedLiveHeadways.ts';
 import {useStopNeighbours} from './useStopNeighbours';
 import {useAutoPlatformPlan} from './useAutoPlatformPlan.ts';
-import {pickAutoPlatform,confirmedAtStop,confirmedBeyondStop,platformMarkers} from './autoPlatformLifecycle.ts';
+import {pickAutoPlatform,confirmedBeyondStop,platformMarkers} from './autoPlatformLifecycle.ts';
 import {DEFAULT_NEIGHBOUR_SETTINGS} from './stopNeighbours';
 import type {NeighbourSettings} from './stopNeighbours';
 export {vehicleId} from './featureUtils';
@@ -364,14 +364,14 @@ export function useAppController(){
  const autoNeighbourReady=autoTarget!==null;
  // Adjacent joining stops: change target only once actual arrival at the
  // previous joined platform is confirmed. Otherwise keep the existing panel.
- const transferAuto=pinnedAutoNeighbour?.tripId===tripId&&autoTarget!==null&&
-  autoTarget.index===pinnedAutoNeighbour.index+1&&
-  confirmedAtStop(evidence,pinnedAutoNeighbour.index);
+ const transferAuto=false;
  const pinnedStillActive=neighbourSettings.enabled&&neighbourSettings.mode!=='off'&&pinnedAutoNeighbour?.tripId===tripId&&
   !confirmedBeyondStop(evidence,pinnedAutoNeighbour.index);
  const effectivePinnedAutoIndex=pinnedStillActive?pinnedAutoNeighbour!.index:null;
- const effectiveAutoNeighbourIndex=transferAuto?autoTarget!.index:
-  effectivePinnedAutoIndex??autoTarget?.index??autoPrefetchTarget?.index??null;
+ const effectiveAutoNeighbourIndex=effectivePinnedAutoIndex??autoTarget?.index??autoPrefetchTarget?.index??null;
+ useEffect(()=>{
+  if(neighbourIndex!==null&&confirmedBeyondStop(evidence,neighbourIndex))setNeighbourIndex(null);
+ },[neighbourIndex,evidence.fresh,evidence.state,evidence.previousIndex,evidence.nextIndex]);
  const stopNeighbours=useStopNeighbours({
   enabled:neighbourSettings.enabled&&!!active,token:token.trim(),now,
   ownFeature:chosen,ownTripId:tripId,stops:trip.stops,rawTrip:trip.raw,knownFeatures:features,staticDate:planDate,currentIndex:displayedIndex,
