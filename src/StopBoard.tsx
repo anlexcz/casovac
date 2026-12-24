@@ -87,8 +87,9 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
     if(!before)continue;
     const dy=before.top-node.getBoundingClientRect().top;
     if(Math.abs(dy)<1)continue;
+    node.getAnimations?.().forEach(animation=>animation.cancel());
     node.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
-     {duration:610,easing:'cubic-bezier(.22,1,.36,1)'});
+     {duration:240,easing:'cubic-bezier(.22,1,.36,1)'});
    }
 
    // Render a text-only snapshot of the departing stop OVER the fixed card.
@@ -112,16 +113,17 @@ export default function StopBoard({stops,index,tripId,remaining,terminalWaiting,
    const departing=ghost.animate([
     {opacity:1,transform:'scale(1)'},
     {opacity:0,transform:'scale(.96)'}
-   ],{duration:370,easing:'ease-out'});
+   ],{duration:180,easing:'ease-out'});
    departing.onfinish=()=>ghost.remove();
    departing.oncancel=()=>ghost.remove();
    for(const element of Array.from(card.children)){
     if(element===ghost)continue;
+    element.getAnimations?.().forEach(animation=>animation.cancel());
     (element as HTMLElement).animate([
      {opacity:0,transform:'scale(.985)'},
      {opacity:0,transform:'scale(.985)',offset:.25},
      {opacity:1,transform:'scale(1)'}
-    ],{duration:570,easing:'ease-out'});
+    ],{duration:240,easing:'ease-out'});
    }
   }
   previous.current=!valid||!current?null:{
