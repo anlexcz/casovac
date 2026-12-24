@@ -2,7 +2,7 @@ import type {Stop} from './tripData.ts';
 import type {NeighbourResult,NeighbourSettings} from './stopNeighbours.ts';
 import type {Feature} from './featureUtils.ts';
 import {selectedTripId,vehicleId,orderOf,path,routeOf,stateOfFeature} from './featureUtils.ts';
-import {observationTimestamp,freshFeature} from './telemetry.ts';
+import {observationTimestamp,freshFeature,observationQuality} from './telemetry.ts';
 import {relevantWindows} from './stopNeighbours.ts';
 import {joiningCorridor} from './neighbourRouteJoining.ts';
 import type {BoardContinuation} from './boardBlockContinuity.ts';
@@ -68,13 +68,13 @@ function eventSchedule(row:BoardDeparture,stops:Stop[]|undefined):{date:string;i
   .filter((t):t is number=>t!==null).map(t=>serviceInstant(date,t)).filter((t):t is number=>t!==null);
  return {date,index,starts};
 }
-export function boardLiveFeature(row:BoardDeparture,stops:Stop[]|undefined,features:Feature[],now:number,requireDated=false):Feature|null{
+export function boardLiveFeature(row:BoardDeparture,stops:Stop[]|undefined,features:Feature[],now:number,requireDated=false,allowRetained=false):Feature|null{
  const expected=eventSchedule(row,stops);
  // An exact dated departure must never use a same-ID feature from another day.
  if((row.serviceDate||requireDated)&&!expected)return null;
  const matches=features.filter(f=>selectedTripId(f)===row.trip?.id&&routeOf(f)===row.route?.short_name&&
   matchesScheduledStart(f,row.serviceDate||requireDated?expected?.starts:undefined)&&['at_stop','on_track'].includes(stateOfFeature(f))&&
-  freshFeature(f,now));
+  (freshFeature(f,now)||(allowRetained&&observationQuality(observationTimestamp(f),now)==='last-known')));
  if(!matches.length)return null;
  const latest=Math.max(...matches.map(f=>observationTimestamp(f)!));
  const current=matches.filter(f=>observationTimestamp(f)===latest);
@@ -87,7 +87,9 @@ export function parseNeighbourBoard(args:{
  continuations?:ReadonlyMap<string,BoardContinuation>;
  now?:number;serviceDate?:string;
 }):NeighbourResult{
- const {board,stop,ownTripId,ownStops,ownIndex,ownDelay,ownObservedAt,settings,distance,features,candidateStops,continuations,now=Date.now(),serviceDate=''}=args;
+ const {board,stop,ownTripId,ownStops,ownIndex,ownDelay:rawOwnDelay,ownObservedAt,settings,distance,features,candidateStops,continuations,now=Date.now(),serviceDate=''}=args;
+ const ownQuality=observationQuality(ownObservedAt??null,now);
+ const ownDelay=ownObservedAt===undefined||ownQuality==='fresh'||ownQuality==='last-known'?rawOwnDelay:null;
  const ownSchedule=stop.arrival||stop.departure,ownTime=seconds(ownSchedule);
  const result:NeighbourResult={rows:[],significant:false,sharedOutgoing:false,stopId:stop.id,ownSchedule,ownDelay,ownObservedAt,serviceDate};
  if(ownTime===null||!stop.id)return result;
@@ -122,15 +124,14 @@ export function parseNeighbourBoard(args:{
   if(planned===null)continue;
   const stops=candidateStops?.get(identity);
   const event=eventSchedule(departure,stops);
-  const feature=boardLiveFeature(departure,stops,features,now,!!serviceDate&&!!plannedISO);
+  const feature=boardLiveFeature(departure,stops,features,now,!!serviceDate&&!!plannedISO,true);
   const rawDelay=feature?path(feature,'properties.last_position.delay.actual'):null;
   const liveDelay=typeof rawDelay==='number'&&Number.isFinite(rawDelay)&&Math.abs(rawDelay)<=7200?
-   rawDelay:departure.delay?.is_available&&typeof departure.delay.seconds==='number'&&
-   Number.isFinite(departure.delay.seconds)?departure.delay.seconds:null;
+   rawDelay:null;
   // Unknown LIVE is a planned approximation, NOT a claim that delay is zero.
   const diff=planned+(liveDelay??0)-(ownTime+(ownDelay??0));
   if(diff < -window.before||diff > window.after)continue;
-  if(feature&&typeof departure.stopSequence==='number'){
+  if(feature&&freshFeature(feature,now)&&typeof departure.stopSequence==='number'){
    const nextSeq=path(feature,'properties.last_position.next_stop.sequence');
    const next=typeof nextSeq==='number'?nextSeq:typeof nextSeq==='string'&&/^\d+$/.test(nextSeq)?
     Number(nextSeq):null;
