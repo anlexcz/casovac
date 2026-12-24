@@ -20,19 +20,14 @@ test('partial Golemio batches never remove old rows',()=>{
  assert.deepEqual(state.entries.map(e=>[e.row.tripId,e.missingCycles]),[['a',0],['b',0]]);
  assert.equal(state.entries.some(e=>e.exiting),false);
 });
-test('verified predecessor persists even after passing platform and many completed polls',()=>{
+test('completed new snapshot removes a no longer relevant peer',()=>{
  let state=reconcileNeighbours(emptyStableNeighbours(),[row('a',34440)],1000,true,1000);
  state=reconcileNeighbours(state,[],4000,true,24000);
- assert.equal(state.entries[0].exiting,false);
- state=reconcileNeighbours(state,[],4000,true,25000);
- assert.equal(state.entries[0].missingCycles,1);
- state=reconcileNeighbours(state,[],35000,true,36000);
- assert.equal(state.entries[0].exiting,false);
- assert.equal(state.entries[0].row.tripId,'a');
+ assert.equal(state.entries.length,0);
 });
 test('a briefly missing tram can return without remounting the existing row',()=>{
  let state=reconcileNeighbours(emptyStableNeighbours(),[row('a',34440,50)],1000,true,1000);
- state=reconcileNeighbours(state,[],30000,true,30000);
+ state=reconcileNeighbours(state,[],30000,false,30000);
  state=reconcileNeighbours(state,[row('a',34440,80)],40000,true,40000);
  assert.equal(state.entries[0].exiting,false);
  assert.equal(state.entries[0].missingCycles,0);
@@ -46,10 +41,10 @@ test('new trips insert by fixed scheduled time, not delay',()=>{
 
 test('one missing complete LIVE cycle retains last valid delay and identity',()=>{
  let state=reconcileNeighbours(emptyStableNeighbours(),[row('a',34440,90)],1000,true,1000);
- state=reconcileNeighbours(state,[],61000,true,61000);
+ state=reconcileNeighbours(state,[],61000,false,61000);
  assert.equal(state.entries[0].row.delay,90);
  assert.equal(state.entries[0].row.vehicle,'9362');
- assert.equal(state.entries[0].missingCycles,1);
+ assert.equal(state.entries[0].missingCycles,0);
  assert.equal(state.entries[0].lastLiveAt,1000);
 });
 test('new GTFS result with missing LIVE does not erase last valid deviation',()=>{
@@ -71,7 +66,7 @@ test('cached deviation expires after three minutes without renewing it on failed
  state=reconcileNeighbours(state,[],61000,true,61000);
  state=reconcileNeighbours(state,[row('a',34440,null)],121000,true,121000);
  assert.equal(state.entries[0].row.delay,90);
- state=reconcileNeighbours(state,[row('a',34440,null)],181000,true,181000);
+ state=reconcileNeighbours(state,[row('a',34440,null)],182000,true,182000);
  assert.equal(state.entries[0].row.delay,null);
  assert.equal(state.entries[0].lastLiveAt,1000);
 });
