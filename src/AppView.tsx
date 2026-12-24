@@ -18,6 +18,8 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  const [menuOpen,setMenuOpen]=useState(false);
  const menuRef=useRef<HTMLDivElement>(null);
  const menuButtonRef=useRef<HTMLButtonElement>(null);
+ const settingsRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(!settings){setTokenVisible(false);return;}const previous=document.activeElement;settingsRef.current?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();setTokenVisible(false);setSettings(false);return;}if(e.key!=='Tab')return;const nodes=Array.from(settingsRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')??[]);if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&(document.activeElement===first||document.activeElement===settingsRef.current)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}};window.addEventListener('keydown',key);return()=>{window.removeEventListener('keydown',key);if(previous instanceof HTMLElement&&previous.isConnected)previous.focus();else menuButtonRef.current?.focus();};},[settings,setSettings,setTokenVisible]);
  useEffect(()=>{if(!menuOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenuOpen(false);menuButtonRef.current?.focus();}};const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!menuRef.current?.contains(e.target))setMenuOpen(false);};window.addEventListener('keydown',close);window.addEventListener('pointerdown',outside);return()=>{window.removeEventListener('keydown',close);window.removeEventListener('pointerdown',outside);};},[menuOpen]);
  const refreshAge=lastFetch===null?null:Math.max(0,now-lastFetch);
  const refreshPercent=refreshAge===null?4:Math.max(4,Math.min(100,refreshAge/OWN_VEHICLE_POLL_MS*100));
@@ -235,7 +237,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   </div>}
 
   {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget){setTokenVisible(false);setSettings(false);}}}>
-   <div className="modal settingsModal" role="dialog" aria-modal="true" aria-label="Nastavení">
+   <div ref={settingsRef} tabIndex={-1} className="modal settingsModal" role="dialog" aria-modal="true" aria-label="Nastavení">
     <div className="row"><h2>Nastavení</h2><button className="iconButton" onClick={()=>{setTokenVisible(false);setSettings(false);}} aria-label="Zavřít">✕</button></div>
     <section className="settingsGroup settingsDisplay" aria-label="Vzhled a zobrazení"><h3 className="settingsSectionHeading">Vzhled a zobrazení</h3>
     <label className="settingsToggle"><span><strong>Rozestupy spojů</strong><small>Odstup předchozího a následujícího spoje na společné trase, pokud jsou dostupná spolehlivá data.</small></span><input type="checkbox" role="switch" checked={showHeadways} onChange={e=>setShowHeadways(e.target.checked)}/></label>
@@ -255,7 +257,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     <div className="row"><label htmlFor="token">Golemio API klíč</label><span className="status">{token.trim()?'Zadán · platnost neověřena':'Nezadán'}</span></div>
     <div className="search"><input id="token" type={tokenVisible?'text':'password'} value={token} onChange={e=>setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="X-Access-Token"/><button type="button" aria-pressed={tokenVisible} onClick={()=>setTokenVisible(v=>!v)}>{tokenVisible?'Skrýt':'Ukázat'}</button></div>
     <label className="settingsToggle"><span><strong>Zapamatovat API klíč</strong><small>Uložit nešifrovaně v tomto prohlížeči. Klíč mohou číst skripty stránky a některá rozšíření.</small></span><input type="checkbox" role="switch" checked={rememberToken} onChange={e=>setRememberToken(e.target.checked)}/></label>
-    <button type="button" className="quiet full" disabled={!token} onClick={()=>{if(window.confirm('Zapomenout API klíč? Pro další živé sledování jej bude potřeba znovu zadat.')){setTokenVisible(false);forget();}}}>Zapomenout API klíč</button>
+    <button type="button" className="quiet full" disabled={!token} onClick={()=>{if(window.confirm('Zapomenout API klíč a ukončit aktuální sledování? Pro další živé sledování jej bude potřeba znovu zadat.')){setTokenVisible(false);forget();}}}>Zapomenout API klíč</button>
     <div className="settingsStorageInfo"><h4>Lokální data</h4><p className="hint">Uživatelské preference zůstávají v tomto prohlížeči. Síťová diagnostika uchovává detailní historii 24 hodin a denní souhrny 90 dní. Sběr probíhá i při vypnutém debug režimu.</p><p className="hint">Podrobnosti, export a mazání síťové historie jsou dostupné v diagnostice. Data se nesynchronizují mezi zařízeními.</p></div>
     </section>
     <section className="settingsGroup" aria-label="Pokročilé"><h3 className="settingsSectionHeading">Pokročilé</h3>
