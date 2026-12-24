@@ -1,5 +1,6 @@
 import type {DepartureBoard} from './stopNeighbourBoard.ts';
 import {departureBoardUrl} from './stopNeighbourBoard.ts';
+import {absoluteTimestamp,gtfsSeconds,serviceInstant} from './serviceClock.ts';
 
 /** Do not infer a boarding edge from a shared stop name.
  * Use a same-trip, same-scheduled-visit departure from the operator to
@@ -8,10 +9,7 @@ import {departureBoardUrl} from './stopNeighbourBoard.ts';
 const pragueTime=new Intl.DateTimeFormat('en-GB',{
  timeZone:'Europe/Prague',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
 });
-function seconds(value:string):number|null{
- const m=/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value);
- return m?Number(m[1])*3600+Number(m[2])*60+Number(m[3]??0):null;
-}
+const seconds=gtfsSeconds;
 function secondsFromISO(value:string):number|null{
  const date=new Date(value);
  if(!Number.isFinite(date.getTime()))return null;
@@ -22,19 +20,16 @@ function secondsFromISO(value:string):number|null{
 function sameTime(a:number,b:number){
  return [-86400,0,86400,172800].some(offset=>Math.abs(a-(b+offset))<=90);
 }
-/**
- * Time-window anchors are *local service-day clock time*, as expected by
- * Golemio's timeFrom query. GTFS allows 24:xx, 25:xx ...; calculating via UTC
- * calendar arithmetic intentionally avoids the browser's own timezone.
- */
+/** Convert the absolute GTFS instant back to Prague wall-clock for the
+ * Golemio timeFrom query, which accepts a local calendar timestamp. */
+const pragueDateTime=new Intl.DateTimeFormat('sv-SE',{
+ timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit',
+ hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+});
 export function serviceBoardTimeFrom(serviceDate:string,scheduled:string,leadMinutes=10):string|null{
- if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(serviceDate))return null;
  const planned=seconds(scheduled);
- if(planned===null)return null;
- const start=new Date(serviceDate+'T00:00:00Z');
- if(!Number.isFinite(start.getTime()))return null;
- start.setTime(start.getTime()+planned*1000-leadMinutes*60000);
- return start.toISOString().slice(0,19);
+ const instant=planned===null?null:serviceInstant(serviceDate,planned);
+ return instant===null?null:pragueDateTime.format(new Date(instant-leadMinutes*60000)).replace(' ','T');
 }
 export function departureBoardNameUrl(name:string,scheduled?:string,serviceDate?:string):string{
  const url=new URL(departureBoardUrl([]));
@@ -60,15 +55,18 @@ export type PlatformResolution={
  reason:string;
 };
 export function resolveOwnPlatform(
- board:DepartureBoard,tripId:string,scheduled:string
+ board:DepartureBoard,tripId:string,scheduled:string,serviceDate=''
 ):PlatformResolution{
  const target=seconds(scheduled);
  if(target===null)return {id:'',platformCode:'',matches:0,reason:'Neplatný GTFS čas vlastního spoje'};
+ const expected=serviceDate?serviceInstant(serviceDate,target):null;
  const matches=(board.departures??[]).filter(dep=>{
   const iso=dep.arrival_timestamp?.scheduled??dep.departure_timestamp?.scheduled;
   const fromBoard=typeof iso==='string'?secondsFromISO(iso):null;
+  const instant=absoluteTimestamp(iso);
   return dep.trip?.id===tripId&&!!dep.stop?.id&&
-   fromBoard!==null&&sameTime(target,fromBoard);
+   (serviceDate?expected!==null&&instant!==null&&Math.abs(instant-expected)<=90000:
+    fromBoard!==null&&sameTime(target,fromBoard));
  });
  const ids=[...new Set(matches.map(dep=>dep.stop!.id!))];
  if(ids.length!==1)return {

@@ -10,11 +10,13 @@ import {useAppController,vehicleId} from './useAppController';
 import {OWN_VEHICLE_POLL_MS,OWN_VEHICLE_RETAIN_MS} from './pollingCadence.ts';
 import {neighbourStopIdentity,neighbourResultMatchesStop} from './neighbourStopIdentity';
 import {onlyPreviouslySharedPeers} from './autoNeighbourNovelty.ts';
-import {downloadNetworkAudit,clearNetworkAudit,getNetworkAuditScenario,setNetworkAuditScenario} from './networkAudit.ts';
+import ApiDashboard from './ApiDashboard.tsx';
 
 type Props=ReturnType<typeof useAppController>;
-export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPlatformMarkers,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
+export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPlatformMarkers,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
  const [dismissedStop,setDismissedStop]=useState('');
+ const [menuOpen,setMenuOpen]=useState(false);
+ useEffect(()=>{if(!menuOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenuOpen(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[menuOpen]);
  const refreshAge=lastFetch===null?null:Math.max(0,now-lastFetch);
  const refreshPercent=refreshAge===null?4:Math.max(4,Math.min(100,refreshAge/OWN_VEHICLE_POLL_MS*100));
  const refreshState=error||refreshAge!==null&&refreshAge>OWN_VEHICLE_RETAIN_MS?'error':
@@ -42,7 +44,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  },[editing]);
  const sheetIndex=neighbourIndex??autoNeighbourIndex;
  const sheetStop=sheetIndex===null?null:trip.stops[sheetIndex]??null;
- const sheetKey=neighbourStopIdentity(tripId,sheetIndex,sheetStop);
+ const sheetKey=neighbourStopIdentity(planDate+'|'+tripId,sheetIndex,sheetStop);
  const verifiedNeighbourData=neighbourResultMatchesStop(stopNeighbours.result,
   sheetStop&&stopNeighbours.gate.selectedStopId?{...sheetStop,id:stopNeighbours.gate.selectedStopId}:sheetStop)?stopNeighbours.result:null;
  // Open only on precomputed, verified physical boarding edges. An empty
@@ -94,8 +96,14 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    <div className="headActions">
     <button className="headButton" type="button" onClick={()=>{resetLookup();setQuery(active?.[0]??'');setEditing(true);setError('');}} aria-label="Vybrat sledovaný spoj" title="Vybrat sledovaný spoj"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m15 5 4 4M4 20l4.8-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L4 20Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
     <button className={'headButton '+(gpsWanted&&!gpsError&&gpsAge!==null&&gpsAge<=20?'gpsActive':'')} onClick={toggleGPS} aria-pressed={gpsWanted} aria-label={gpsWanted?'Vypnout GPS':'Zapnout GPS'} title={gpsError||pos.status}>⌖ <span>GPS</span></button>
-    <a className="headButton rawDebugLink" href={import.meta.env.BASE_URL+'rawdebug/'} title="Syrová online data Golemia" aria-label="Otevřít RAWDEBUG">RAW</a>
-    <button className="headButton" onClick={()=>setSettings(true)} aria-label="Nastavení">⚙</button>
+    <div className="overflowWrap">
+     <button className="headButton overflowButton" aria-label="Menu" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}>⋮</button>
+     {menuOpen&&<div className="overflowMenu">
+      <button onClick={()=>{setMenuOpen(false);setSettings(true);}}>Nastavení</button>
+      {debugEnabled&&<><button onClick={()=>{setMenuOpen(false);setDiagnostics(true);}}>Diagnostika</button>
+      <a href={import.meta.env.BASE_URL+'rawdebug/'}>RAWDEBUG</a></>}
+     </div>}
+    </div>
    </div>
    {active&&<div className={'refreshTrack refreshTrack-'+refreshState}
     title="Obnova živých dat" role="progressbar" aria-label="Průběh obnovy živých dat"
@@ -164,31 +172,32 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
        </div>
        {showHeadways&&<HeadwayDetails planned={plannedHeadways.data}
         loading={plannedHeadways.loading} live={plannedLiveHeadways}
-        features={peerFeatures} selected={chosen??null}
+        features={peerFeatures} sideFeatures={peerSideFeatures} selected={chosen??null}
         date={planDate} now={now} tripId={tripId} peerTripIds={peerTripIds}
          ownDutyId={ownHeadwayDutyId} peerDutyIds={peerDutyIds}
         phases={peerPhases} peerStatus={peerPositionStatus}/>}
 
       </div>
-      <button className={'vehicleStatus '+statusColor} type="button" onClick={()=>setDiagnostics(true)}
-       aria-label={statusDescription+'; otevřít diagnostiku'} title={statusDescription}>
-       <span className="statusDot"/>
-      </button>
     </div>
+    <div className={'trackingState '+statusColor} title={statusDescription}>
+     <span className="statusDot" aria-hidden="true"/><strong>{dataState.label}</strong><span>{dataState.connection}</span>
+    </div>
+    <p className="trackingDetail">{dataState.detail}</p>
     {highlightedStop&&displayedIndex!==null?
      <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={autoPlatformMarkers}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
-      onOpenStop={openStopSheet} onChoose={index=>setManual(index)} animate={manual===null&&!diagnostics}
+      onOpenStop={openStopSheet} animate={manual===null&&!diagnostics} neutralClock={dataState.neutralClock}
       activeLine={active[0]} visualBoundary={atChainBoundary}
 
       continuation={continuity.ok&&plannedHandoff&&nextTrip.tripId===plannedHandoff.next.tripId?
        {line:plannedHandoff.next.line,order:plannedHandoff.next.order,stops:nextTrip.stops}:null}
-      predecessor={continuity.ok&&previousPartner&&previousTrip.tripId===previousPartner.tripId?
+      predecessor={previousContinuity.ok&&previousPartner&&previousTrip.tripId===previousPartner.tripId?
        {line:previousPartner.line,order:previousPartner.order,stops:previousTrip.stops}:null}/>
      :<div className="compactEmpty">
        {loading||trip.loading?'Načítání…':chosen?trip.error||'Jízdní řád nedostupný':lastSeen?
-       'Poslední vůz #'+lastSeen.vehicle+' · '+new Date(lastSeen.lastSeenAt).toLocaleTimeString('cs-CZ'):error?'Data jsou dočasně nedostupná':'Pořadí nenalezeno'}
+       'Poslední vůz #'+lastSeen.vehicle+' · '+(lastSeen.lastPositionAt!==null?new Date(lastSeen.lastPositionAt).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'}):'čas měření neznámý'):error?'Data jsou dočasně nedostupná':'Pořadí nenalezeno'}
       </div>}
+    {highlightedStop&&!trip.serviceDate&&!trip.loading&&<p className="hint" role="status">{highlightedRemaining===null?'Provozní den spoje není ověřen – odpočet nedostupný.':'Provozní den spoje není ověřen – odpočet je odhad.'}</p>}
   </section>}
   {active&&<StopNeighbourSheet open={sheetOpen}
    stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
@@ -205,7 +214,8 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    onClose={closeNeighbourSheet}/>}
   {!active&&<section className="panel emptyWelcome"><h2>Připraveno ke sledování</h2><p>Vyplň linku a pořadí. Časovač potom načte živé vozidlo a jízdní řád bez stahování GTFS souborů.</p></section>}
 
-  <div className={diagnostics?'diagnosticVisible':'diagnosticHidden'}><div className="diagHeading"><h2>Diagnostika</h2><button onClick={()=>setDiagnostics(false)} className="quiet">Zavřít</button></div>
+  {debugEnabled&&diagnostics&&<div className="diagnosticVisible"><div className="diagHeading"><h2>Diagnostika</h2><button onClick={()=>setDiagnostics(false)} className="quiet">Zavřít</button></div>
+   <ApiDashboard/>
    {showHeadways&&<section className="panel" aria-label="Diagnostika rozestupů spojů">
     <h3>Výběr sousedních spojů</h3>
     <p className="hint">Rozhoduje plánovaný jízdní řád a společný úsek. Diagnostika zobrazuje pouze kandidáty s dostupnou čerstvou telemetrií.</p>
@@ -217,12 +227,10 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    <Diagnostics trackedService={trackedService} coreTracking={coreTracking} active={active} features={features} chosen={chosen??null} trip={trip} gps={gps} gpsError={gpsError} gpsWanted={gpsWanted} gpsAge={gpsAge} age={age} lastFetch={lastFetch} error={error} matchingCount={matches.length} position={position} positionState={pos.status} vehicleDistance={pos.vehicleDistance} manual={manual} setManual={setManual} selectedTrip={selectedTrip} setSelectedTrip={chooseTrip} startGps={()=>setGpsWanted(true)} stopGps={()=>setGpsWanted(false)} nextStopId={nextStopId} departure={departureDetection} remote={remote} onboard={compatible} onboardDecision={onboard} terminalWaiting={terminalWaiting} terminalName={terminalName} queryMode={queryMode} terminalCandidates={terminalCandidates} remoteProgress={remoteProgress} lastSeen={lastSeen} relatedVehicle={relatedVehicle} chainDiagnostic={chainDiagnostic} lastHandoff={lastHandoff} plannedHandoff={plannedHandoff?.next??null} handoffContinuity={continuity.reason} handoffDeparture={departureEvidence.reason} recorder={recorder} neighbourGate={stopNeighbours.gate} probeNeighbourBoard={stopNeighbours.probeDepartureBoard}
    peerPositionStatus={peerPositionStatus} peerPhases={peerPhases}
    peerReasons={peerReasons} peerLastKnown={peerLastKnown}/>
-  </div>
-
-  <button className="debugFab" hidden={sheetOpen&&!diagnostics} onClick={()=>setDiagnostics(v=>!v)} aria-label={diagnostics?'Zavřít diagnostiku':'Otevřít diagnostiku'} title="Diagnostika">{diagnostics?'×':'⌘'}</button>
+  </div>}
 
   {settings&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setSettings(false);}}>
-   <div className="modal" role="dialog" aria-modal="true" aria-label="Nastavení">
+   <div className="modal settingsModal" role="dialog" aria-modal="true" aria-label="Nastavení">
     <div className="row"><h2>Nastavení</h2><button className="iconButton" onClick={()=>setSettings(false)} aria-label="Zavřít">✕</button></div>
     <label htmlFor="token">GOLEMIO API KLÍČ</label>
     <div className="search"><input id="token" type={tokenVisible?'text':'password'} value={token} onChange={e=>setToken(e.target.value)} autoComplete="off" spellCheck={false} placeholder="X-Access-Token"/><button onClick={()=>setTokenVisible(v=>!v)}>{tokenVisible?'Skrýt':'Ukázat'}</button></div>
@@ -294,23 +302,9 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
       lookahead:Math.max(1,Math.min(10,Number(e.target.value)||1))
      })}/>
     <p className="hint">Spoje se filtrují podle očekávaného příjezdu, ale řadí výhradně podle JŘ. Používá se přesné ID nástupní hrany. Aktualizace nevyžaduje restart sledování.</p>
-    <div className="settingsSectionHeading">Audit API požadavků · Fáze 0</div>
-    <p className="hint">Pouze lokální záznam skutečných HTTP požadavků, zásahů cache a sdílených požadavků. Bez API klíčů, GPS, konkrétních trip ID nebo úplných URL. Záznam je v paměti této relace prohlížeče (max. 1500 událostí).</p>
-    <label htmlFor="networkAuditScenario">Testovací scénář</label>
-    <select id="networkAuditScenario" defaultValue={getNetworkAuditScenario()}
-     onChange={e=>setNetworkAuditScenario(e.target.value)}>
-     <option value="default">Běžné použití</option>
-     <option value="start">Spuštění sledování</option>
-     <option value="tracking-15m">15 minut sledování</option>
-     <option value="chain">Řetězená linka</option>
-     <option value="chooser">Výběr spoje</option>
-     <option value="stop-board">Okolní odjezdy</option>
-     <option value="background">Pozadí / návrat</option>
-     <option value="api-outage">Výpadek API</option>
-     <option value="other-mode">Jiný druh dopravy</option>
-    </select>
-    <button className="quiet full" type="button" onClick={downloadNetworkAudit}>Export auditu API (JSON)</button>
-    <button className="quiet full" type="button" onClick={clearNetworkAudit}>Vymazat zaznamenané požadavky</button>
+    <div className="settingsSectionHeading">Pokročilé</div>
+    <label className="rememberOption"><input type="checkbox" checked={debugEnabled} onChange={e=>setDebugEnabled(e.target.checked)}/><span>Debug režim</span></label>
+    <p className="hint">Zobrazí Diagnostiku a RAWDEBUG v menu. Evidence API probíhá nezávisle na tomto nastavení.</p>
     <button className="quiet full" disabled={!token} onClick={forget}>Zapomenout API klíč</button>
     <button className="primary full" onClick={()=>setSettings(false)}>Hotovo</button>
    </div>

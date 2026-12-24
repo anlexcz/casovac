@@ -1,7 +1,8 @@
-import {normalize,orderOf,originRouteOf,routeOf,selectedTripId,vehicleId,stateOfFeature,path} from './featureUtils.ts';
+import {normalize,orderOf,originRouteOf,routeOf,selectedTripId,vehicleId,stateOfFeature} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
 import type {TrackedService} from './trackedService.ts';
 import {tripStart} from './tripSelection.ts';
+import {observationTimestamp,freshFeature} from './telemetry.ts';
 
 export type CoreCandidate={
  feature:Feature;route:string;order:string;vehicle:string;tripId:string;
@@ -12,11 +13,7 @@ export type CoreDecision={
  reason:'unverified'|'no-match'|'no-live'|'ambiguous'|'stale'|'active';
  matchedTrips:number;activeVehicles:number;
 };
-const observation=(f:Feature):number=>{
- const raw=path(f,'properties.last_position.origin_timestamp');
- const n=typeof raw==='string'?Date.parse(raw):NaN;
- return Number.isFinite(n)?n:0;
-};
+const observation=(f:Feature):number=>observationTimestamp(f)??0;
 const active=(f:Feature)=>['on_track','at_stop'].includes(stateOfFeature(f));
 /** Only current, fresh, unambiguous telemetry of the exact origin+sequence
  * can trigger cross-route handoff. The registration is never an identity key.
@@ -44,14 +41,16 @@ export function decideCoreDuty(
  }
  if(!byCar.size)return {candidate:null,reason:'no-live',matchedTrips:matching.length,activeVehicles:0};
  const ranked=[...byCar].map(([car,rows])=>{
-  const ordered=[...rows].sort((a,b)=>observation(b)-observation(a)||
+  const ordered=rows.filter(f=>freshFeature(f,now)).sort((a,b)=>observation(b)-observation(a)||
    (tripStart(b)??0)-(tripStart(a)??0));
-  return {car,feature:ordered[0],time:observation(ordered[0])};
+  const feature=ordered[0];
+  const conflicting=!!feature&&ordered.some(f=>observation(f)===observation(feature)&&selectedTripId(f)!==selectedTripId(feature));
+  return {car,feature,time:feature?observation(feature):0,conflicting};
  }).sort((a,b)=>b.time-a.time);
  const top=ranked[0];
- if(top.time<=now-90000||top.time>now+10000)
+ if(!top.feature||!freshFeature(top.feature,now))
   return {candidate:null,reason:'stale',matchedTrips:matching.length,activeVehicles:ranked.length};
- if(ranked.length>1&&top.time-ranked[1].time<30000)
+ if(top.conflicting||ranked.length>1&&top.time-ranked[1].time<30000)
   return {candidate:null,reason:'ambiguous',matchedTrips:matching.length,activeVehicles:ranked.length};
  const f=top.feature;
  return {candidate:{

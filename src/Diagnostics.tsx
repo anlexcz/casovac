@@ -69,7 +69,9 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <div className="details">
    <div><small>KMENOVÉ POŘADÍ</small><strong>{trackedService?.verified?trackedService.originRoute+'/'+trackedService.sequenceId:'Neověřeno'}</strong></div>
    <div><small>AKTUÁLNÍ LINKA/POŘADÍ</small><strong>{active?active.join('/'):'—'}</strong></div>
-   <div><small>PROVOZNÍ DEN VÝBĚRU</small><strong>{trackedService?.serviceDate??'—'}</strong></div>
+   <div><small>KALENDÁŘNÍ DEN VÝBĚRU</small><strong>{trackedService?.serviceDate??'—'}</strong></div>
+   <div><small>PROVOZNÍ DEN TRIPU</small><strong>{trip.serviceDate||(!chosen?trackedService?.tripDateEvidence?.date:'')||'Neověřeno'}</strong></div>
+   <div><small>ZDROJ PROVOZNÍHO DNE</small><strong>{trip.dateSource==='static-start'?'GTFS + začátek spoje z Golemia':trip.dateSource==='online-start'?'Online JŘ + začátek spoje':trip.dateSource==='verified-block'?'Ověřený blok':!chosen&&trackedService?.tripDateEvidence?'Uložené ověření posledního spoje (bez LIVE)':'Bez důkazu – pouze odhad času, pokud chybí začátek spoje'}</strong></div>
    <div><small>KMENOVÁ IDENTITA</small><strong>{trackedService?.verified?'Ověřena z Golemia':'Čekám na živý záznam'}</strong></div>
    <div><small>POSLEDNÍ GTFS TRIP</small><strong>{trackedService?.currentTripId??'—'}</strong></div>
    <div><small>POSLEDNÍ VOZIDLO</small><strong>{trackedService?.vehicleId?'#'+trackedService.vehicleId:'—'}</strong></div>
@@ -185,13 +187,12 @@ export default function Diagnostics({trackedService,coreTracking,active,features
     lastHandoff.from+' → '+lastHandoff.to+' · '+new Date(lastHandoff.time).toLocaleTimeString('cs-CZ'):'—'}</strong></div>
   </div>
   {lastHandoff&&<details><summary>Zdůvodnění posledního přepnutí</summary><pre>{JSON.stringify(lastHandoff,null,2)}</pre></details>}
-  <p className="hint">Pro 5/6 a 9/10 kontroluje každých 40 s
-   také druhou linku a hledá tripy se <strong>stejným pořadím nebo evidenčním číslem</strong>.
+  <p className="hint">Pokud denní GTFS potvrdí změnu linky, kontroluje každých 40 s
+   také příslušnou navazující linku a hledá tripy se <strong>stejným pořadím nebo evidenčním číslem</strong>.
    Používá includeNotTracking=true, takže lze zachytit i trip před zahájením jízdy. Pokud zapneš
    „Záznam testovací jízdy“, každý výsledek se přidá do exportovaného JSON.</p>
   {!active?<p className="hint">Nejprve vyber linku a pořadí.</p>:
-   !['5','6','9','10'].includes(active[0])?<p className="hint">Prozatím měříme dvojice linek 5 ↔ 6 a 9 ↔ 10.</p>:
-   !chainDiagnostic?<p className="hint">Čekám na identifikaci vozu v živých datech. Zkontroluj API klíč a dostupnost pořadí.</p>:
+   !chainDiagnostic?<p className="hint">Pro tento trip zatím není ověřená změna linky, nebo čekám na data.</p>:
    <>
     <div className="details">
      <div><small>SLEDOVÁNO</small><strong>{chainDiagnostic.target} · #{chainDiagnostic.vehicle}</strong></div>
@@ -237,7 +238,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <details><summary>Kandidáti z posledního dotazu</summary><pre>{JSON.stringify(terminalCandidates,null,2)}</pre></details>
   <div className="details">
    <div><small>STAV PREDIKCE</small><strong>{remote.status}</strong></div>
-   <div><small>VÝBĚR BEZ GPS</small><strong>{remoteProgress.predicted?'Predikovaný odjezd':'Potvrzený stav'}</strong></div>
+   <div><small>VÝBĚR BEZ GPS</small><strong>{{confirmed:'Potvrzený stav',predicted:'Predikovaný odjezd',estimated:'Odhad polohy',retained:'Poslední potvrzený stav',terminal:'Pobyt na konečné',unknown:'Nedostupný stav'}[remoteProgress.confidence]}</strong></div>
+   <div><small>POTVRZENÝ INDEX BEZ GPS</small><strong>{remoteProgress.confirmedIndex===null?'—':remoteProgress.confirmedIndex+1}</strong></div>
    <div><small>OD POSLEDNÍHO HLÁŠENÍ V ZASTÁVCE</small><strong>{remoteProgress.atStopAge===null?'—':Math.round(remoteProgress.atStopAge)+' s'}</strong></div>
    <div><small>PRÁH PREDIKCE</small><strong>{remoteProgress.threshold===null?'—':remoteProgress.threshold+' s'}</strong></div>
    <div><small>ZOBRAZENÝ INDEX BEZ GPS</small><strong>{remoteProgress.index===null?'—':remoteProgress.index+1}</strong></div>

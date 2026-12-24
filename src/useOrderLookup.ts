@@ -10,14 +10,14 @@ import {parseChooserQuery,resolveChooserMatches} from './chooserSearch';
 const API='https://api.golemio.cz/v2/vehiclepositions';
 type Snapshot={key:string;items:Feature[];error:string;loading:boolean;ready:boolean};
 const EMPTY:Snapshot={key:'',items:[],error:'',loading:false,ready:false};
-async function loadVehicles(token:string,line?:string):Promise<Feature[]>{
+async function loadVehicles(token:string,line?:string,signal?:AbortSignal):Promise<Feature[]>{
  const url=new URL(API);
  if(line)url.searchParams.set('routeShortName',line);
  url.searchParams.set('includeNotTracking','true');
  url.searchParams.set('limit',line?'1000':'3000');
  // Search only after explicit confirmation. The coordinator shares any
  // matching in-flight requests, without polling while the chooser is open.
- const body:unknown=await golemioJson<unknown>(url.toString(),token,line?30000:120000,line?'high':'low');
+ const body:unknown=await golemioJson<unknown>(url.toString(),token,line?30000:120000,'medium',{signal,source:'orderLookup'});
  if(!body||typeof body!=='object'||!Array.isArray((body as Obj).features))
   throw Error('Neplatná odpověď Golemia');
  return (body as {features:Feature[]}).features;
@@ -33,12 +33,12 @@ export function useOrderLookup(query:string,editing:boolean,token:string,now:num
 
  useEffect(()=>{
   if(!editing||!lookupLine||!secret)return;
-  let alive=true;
+  let alive=true;const controller=new AbortController();
   const refresh=async()=>{
    setRouteSnapshot(old=>({...old,key:lookupLine,
     items:old.key===lookupLine?old.items:[],error:'',loading:true,ready:old.key===lookupLine&&old.ready}));
    try{
-    const items=await loadVehicles(secret,lookupLine);
+    const items=await loadVehicles(secret,lookupLine,controller.signal);
     if(alive)setRouteSnapshot({key:lookupLine,items,error:'',loading:false,ready:true});
    }catch(e){
     if(alive)setRouteSnapshot(old=>({key:lookupLine,
@@ -48,17 +48,17 @@ export function useOrderLookup(query:string,editing:boolean,token:string,now:num
   };
   // Only one search per Enter/confirmation. No typing-time or periodic queries.
   void refresh();
-  return()=>{alive=false;};
+  return()=>{alive=false;controller.abort();};
  },[editing,lookupLine,secret,submission]);
 
  useEffect(()=>{
   if(!editing||!crossRoute||!secret)return;
-  let alive=true;
+  let alive=true;const controller=new AbortController();
   const refresh=async()=>{
    setGlobalSnapshot(old=>({...old,key:secret,items:old.key===secret?old.items:[],
     error:'',loading:true,ready:old.key===secret&&old.ready}));
    try{
-    const items=await loadVehicles(secret);
+    const items=await loadVehicles(secret,undefined,controller.signal);
     if(alive)setGlobalSnapshot({key:secret,items,error:'',loading:false,ready:true});
    }catch(e){
     if(alive)setGlobalSnapshot(old=>({key:secret,
@@ -69,7 +69,7 @@ export function useOrderLookup(query:string,editing:boolean,token:string,now:num
   // The global fleet snapshot is expensive. Start only once per chooser
   // session, after the user stops typing. Do not re-fetch every 45 seconds.
   void refresh();
-  return()=>{alive=false;};
+  return()=>{alive=false;controller.abort();};
  },[editing,crossRoute,secret,submission]);
 
  const route=routeSnapshot.key===lookupLine&&!!lookupLine?routeSnapshot:EMPTY;

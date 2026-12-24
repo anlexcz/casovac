@@ -47,7 +47,7 @@ export function useOnboardMode(input:{
   // Initial pairing must be near the independently reported vehicle. Route
   // proximity alone must never claim the user is on board.
   if(old.mode==='remote'){
-   if(gap<=250&&(!freshVehicle?gap<=100:true)){
+   if(gap<=250&&freshVehicle){
     const next:State={mode:'onboard',lastNear:now,farCount:0,reason:'Telefon ověřen poblíž vozidla.'};
     state.current=next;setDecision(next);
    }else{
@@ -67,11 +67,11 @@ export function useOnboardMode(input:{
   // confirmed onboard pairing while the phone follows the same trip geometry.
   const lagAllowed=corridor&&recentPair&&gap<=1100&&
    (sourceAge===null||sourceAge>=20||apiAge===null||apiAge>45);
-  if(gap<=250){
+  if(gap<=250&&freshVehicle){
    const next:State={mode:'onboard',lastNear:now,farCount:0,reason:'Telefon a vůz jsou poblíž.'};
    state.current=next;setDecision(next);return;
   }
-  if(lagAllowed){
+  if(lagAllowed||gap<=250&&recentPair&&!freshVehicle){
    const next:State={...old,farCount:0,reason:'Hlášení vozu zaostává, GPS telefonu pokračuje po trase.'};
    state.current=next;setDecision(next);return;
   }
@@ -88,7 +88,7 @@ export function useOnboardMode(input:{
   }
  // Evaluate only on new GPS samples or new vehicle fixes, not each clock tick.
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[vehicleId,wanted,gps?.timestamp,vehicle?.[0],vehicle?.[1]]);
- return {mode:decision.mode,paired:decision.mode==='onboard'&&valid,gap,routeGap,
+ },[vehicleId,wanted,gps?.timestamp,vehicle?.[0],vehicle?.[1],freshVehicle]);
+ return {mode:decision.mode,paired:decision.mode==='onboard'&&valid&&decision.lastNear!==null&&now-decision.lastNear<=300000,gap,routeGap,
   sourceAge,lastPairedAt:decision.lastNear,reason:decision.reason};
 }

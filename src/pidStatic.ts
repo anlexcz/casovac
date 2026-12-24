@@ -4,6 +4,7 @@
  */
 import {IndexedPidStore} from './pidPersistentCache.ts';
 import type {PidStore} from './pidPersistentCache.ts';
+import {pragueDate} from './serviceClock.ts';
 
 export type PidStopRow={n:string;a:number;o:number;p:string;l:string;parent:string};
 export type PidRouteRow=[string,string,string,string,string,string];
@@ -85,7 +86,7 @@ function basePath():string{
  return base.endsWith('/')?base:base+'/';
 }
 export function pidServiceDate(timestamp:Date):string{
- return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit'}).format(timestamp);
+ return pragueDate(timestamp.getTime());
 }
 const CACHE_LIMIT=24;
 type Cached={value:unknown;url:string};

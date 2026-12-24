@@ -1,13 +1,14 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useState} from 'react';
 import {golemioJson} from './golemioClient';
-import {findStaticBlockLinks} from './staticBlockPair.ts';
-import {safeStaticServiceDate} from './staticTripAdapter.ts';
-import {findVerifiedBlockPair} from './blockPair';
+import {inspectStaticBlockLinks,resolveStaticFirstBlockLinks} from './staticBlockPair.ts';
+import type {StaticBlockInspection} from './staticBlockPair.ts';
+import {validServiceDate} from './serviceClock.ts';
+import {findVerifiedOnlineBlockLinks} from './blockPair';
 import type {BlockPair,OnlineTripDetail} from './blockPair';
-import type {ChainSnapshot,ChainTrip} from './chainDiagnostics';
 import {parseStops} from './tripData';
+import {pidStatic} from './pidStatic.ts';
 
-type Input={tripId:string;line:string;token:string;date:string;snapshot:ChainSnapshot|null;enabled:boolean};
+type Input={tripId:string;line:string;token:string;date:string;enabled:boolean};
 type State={key:string;pair:BlockPair|null;previousPair:BlockPair|null;loading:boolean;reason:string};
 const detailUrl=(id:string,date:string)=>{
  const url=new URL('https://api.golemio.cz/v2/gtfs/trips/'+encodeURIComponent(id));
@@ -17,138 +18,78 @@ const detailUrl=(id:string,date:string)=>{
  url.searchParams.set('includeRoute','true');
  return url.toString();
 };
-export function useOnlineBlockPair({tripId,line,token,date,snapshot,enabled}:Input){
- const candidates=useMemo(()=>{
-  if(!snapshot||snapshot.error||snapshot.target.split('/')[0]!==line)return [];
-  const seen=new Set<string>();
-  return snapshot.related.filter(t=>{
-   if(!t.tripId||t.tripId===tripId||seen.has(t.tripId))return false;
-   seen.add(t.tripId);
-   return true;
-  }).sort((a,b)=>Number(b.vehicle===snapshot.vehicle)-Number(a.vehicle===snapshot.vehicle))
-   .slice(0,16);
- },[snapshot?.target,snapshot?.vehicle,snapshot?.error,
-   snapshot?.related.map(t=>t.tripId+':'+t.vehicle).join('|'),tripId,line]);
- const identity=enabled&&tripId&&token&&line?
-  tripId+'|'+date+'|'+candidates.map(t=>t.tripId).join('|'):'';
+const unavailable=(reason:string):StaticBlockInspection=>({previous:null,next:null,status:'unavailable',reason});
+
+/** Narrow online fallback when the local daily block is genuinely missing.
+ * Both terminals are queried for this exact date; include same-line trips
+ * (they prevent skipping a run). A truncated/partial result cannot prove a
+ * link. The limited set is not described as an exhaustive block index.
+ */
+async function onlineLinks(tripId:string,line:string,date:string,token:string,signal:AbortSignal):
+ Promise<StaticBlockInspection>{
+ const options={signal,source:'onlineBlockPair'};
+ const get=(id:string)=>golemioJson<OnlineTripDetail>(detailUrl(id,date),token,10*60000,'low',options);
+ const current=await get(tripId);
+ if(current?.trip_id!==tripId||current.route?.route_short_name!==line)
+  return unavailable('Online detail neodpovídá aktuálnímu tripu a lince.');
+ if(!current.block_id)return {previous:null,next:null,status:'resolved',reason:'Online GTFS trip nemá block_id.'};
+ const stops=parseStops(current);
+ const first=stops[0]?.id,last=stops.at(-1)?.id;
+ if(stops.length<2||!first||!last)return unavailable('Online detail nemá obě ověřené koncové zastávky.');
+ const limit=2000;
+ const lists=await Promise.all([...new Set([first,last])].map(stopId=>{
+  const url=new URL('https://api.golemio.cz/v2/gtfs/trips');
+  url.searchParams.set('date',date);
+  url.searchParams.set('stopId',stopId);
+  url.searchParams.set('limit',String(limit));
+  return golemioJson<unknown>(url.toString(),token,15*60000,'low',options);
+ }));
+ if(lists.some(list=>!Array.isArray(list)||list.length>=limit||
+  !list.some(t=>t?.trip_id===tripId&&t?.block_id===current.block_id)))
+  return unavailable('Online seznamy tripů jsou neúplné nebo oříznuté.');
+ const all=lists.flat() as OnlineTripDetail[];
+ const matches=all.filter(t=>t?.block_id===current.block_id&&t.trip_id!==tripId);
+ if(matches.some(t=>!t.trip_id))return unavailable('Online blok obsahuje neidentifikovaný trip.');
+ const ids=[...new Set(matches.map(t=>t.trip_id!))];
+ // Do not silently truncate the block candidates to get a false adjacency.
+ if(ids.length>16)return unavailable('Příliš mnoho kandidátů online bloku; čekám na denní PID index.');
+ const details:OnlineTripDetail[]=[];
+ for(let i=0;i<ids.length;i+=4){
+  if(signal.aborted)return unavailable('Výběr tripu se změnil.');
+  const batch=ids.slice(i,i+4);
+  const loaded=await Promise.all(batch.map(get));
+  if(loaded.some((d,j)=>d?.trip_id!==batch[j]||d.block_id!==current.block_id))
+   return unavailable('Online detail sousedního tripu nesouhlasí s blokem.');
+  details.push(...loaded);
+ }
+ const links=findVerifiedOnlineBlockLinks({tripId,line,detail:current},details);
+ return {...links,status:'resolved',reason:links.next?.reason??links.previous?.reason??
+  'Online GTFS nepotvrdil žádnou sousední změnu linky.'};
+}
+
+export function useOnlineBlockPair({tripId,line,token,date,enabled}:Input){
+ // A new daily release or selected trip must never display a previously
+ // cached route pair while a new index is being verified.
+ const version=pidStatic.getDataStatus().version;
+ const identity=enabled&&tripId&&line&&validServiceDate(date)?
+  JSON.stringify([tripId,line,date,version]):'';
  const [state,setState]=useState<State>({key:'',pair:null,previousPair:null,loading:false,reason:''});
- const saved=useRef<{tripId:string;date:string;line:string;order:string;vehicle:string;pair:BlockPair}|null>(null);
- const retained=():BlockPair|null=>{
-  const old=saved.current;
-  if(!old||old.date!==date)return null;
-  if(old.tripId===tripId)return old.pair;
-  if(old.pair.partner.tripId===tripId)return {
-   ...old.pair,role:old.pair.role==='first'?'second':'first',
-   partner:{line:old.line,order:old.order,tripId:old.tripId,
-    vehicle:old.vehicle,state:'after_track',start:null,lastStop:null,
-    nextStop:null,rawTrip:null,source:'ověřený předchozí trip'}
-  };
-  return null;
- };
  useEffect(()=>{
   if(!identity){setState({key:'',pair:null,previousPair:null,loading:false,reason:''});return;}
-  let live=true;
-  setState({key:identity,pair:retained(),previousPair:null,
-   loading:true,reason:'Ověřuji block_id navazujících tripů.'});
-  const get=(id:string)=>golemioJson<OnlineTripDetail>(detailUrl(id,date),token,10*60000,'low');
-  void (async()=>{
-   try{
-    // Static-first only outside the ambiguous post-midnight service window.
-    // Missing/incomplete/ambiguous static blocks retain the old Golemio path.
-    if(safeStaticServiceDate(date,true,new Date())){
-     try{
-      const links=await findStaticBlockLinks(tripId,line,date);
-      if(!live)return;
-      const staticPair=links.next??links.previous;
-      if(staticPair){
-       saved.current={tripId,date,line,order:snapshot?.target.split('/')[1]??'',
-        vehicle:snapshot?.vehicle??'',pair:staticPair};
-       setState({key:identity,pair:staticPair,previousPair:links.previous,
-        loading:false,reason:staticPair.reason});
-       return;
-      }
-     }catch{/* Static data unavailable or inconsistent; use online discovery. */}
-    }
-    const current=await get(tripId);
-    if(!live)return;
-    if(!current?.block_id){
-     setState({key:identity,pair:null,previousPair:null,loading:false,reason:'Aktuální trip nemá block_id.'});return;
-    }
-    let matches:Array<{trip:ChainTrip;detail:OnlineTripDetail}>=[];
-    // The live vehicle snapshot narrows this to a handful of candidate trip IDs.
-    // Verify EVERY eligible candidate, never treat same car/order as proof.
-    for(const candidate of candidates){
-     if(!live)return;
-     try{
-      const detail=await get(candidate.tripId);
-      if(detail?.block_id===current.block_id){
-       matches.push({trip:candidate,detail});
-       // A verified two-trip block needs no further calls for unrelated orders.
-       if(findVerifiedBlockPair({tripId,line,start:null,detail:current},matches))break;
-      }
-     }catch{/* one missing candidate must not hide other matches */}
-    }
-    // The first trip ID is itself the block_id in observed PID chained trips.
-    // When launched during the second trip, retrieve the first directly,
-    // even when after_track has already disappeared from vehiclepositions.
-    if(current.block_id!==tripId&&!matches.some(m=>m.trip.tripId===current.block_id)){
-     try{
-      const earlier=await get(current.block_id);
-      const route=earlier.route?.route_short_name??'';
-      if(earlier.trip_id===current.block_id&&earlier.block_id===current.block_id&&route&&route!==line){
-       matches.push({detail:earlier,trip:{
-        line:route,order:'',tripId:earlier.trip_id,vehicle:'',state:'after_track',
-        start:null,lastStop:null,nextStop:null,rawTrip:null,source:'online block_id'
-       }});
-      }
-     }catch{/* not every block_id is a directly addressable trip_id */}
-    }
-    // If the companion is not yet present in vehiclepositions, ask the
-    // online GTFS list for trips serving the common terminal on this date.
-    // This is a single on-demand lookup, not a downloaded GTFS archive.
-    if(!findVerifiedBlockPair({tripId,line,start:null,detail:current},matches)){
-     const stops=parseStops(current);
-     const terminalId=stops[stops.length-1]?.id;
-     if(terminalId){
-      try{
-       const url=new URL('https://api.golemio.cz/v2/gtfs/trips');
-       url.searchParams.set('date',date);
-       url.searchParams.set('stopId',terminalId);
-       url.searchParams.set('limit','2000');
-       const found=await golemioJson<unknown>(url.toString(),token,15*60000,'low');
-       if(Array.isArray(found)){
-        const possibilities=(found as OnlineTripDetail[]).filter(item=>
-         item.trip_id!==tripId&&item.block_id===current.block_id&&
-         !!item.trip_id&&String((item as OnlineTripDetail&{route_id?:string}).route_id??'')!=='L'+line);
-        // Only inspect the small set of trips sharing the exact block ID.
-        for(const possible of possibilities.slice(0,8)){
-         try{
-          const detail=await get(possible.trip_id!);
-          const companionLine=detail.route?.route_short_name??'';
-          if(companionLine&&companionLine!==line){
-           matches.push({detail,trip:{line:companionLine,order:'',tripId:possible.trip_id!,
-            vehicle:'',state:'before_track',start:null,lastStop:null,nextStop:null,
-            rawTrip:null,source:'online GTFS terminal'}});
-          }
-         }catch{/* keep partial data */}
-        }
-       }
-      }catch{/* endpoint may be unavailable or rate limited */}
-     }
-    }
-    if(!live)return;
-    const pair=findVerifiedBlockPair({tripId,line,start:null,detail:current},matches);
-    if(pair)saved.current={tripId,date,line,order:snapshot?.target.split('/')[1]??'',
-     vehicle:snapshot?.vehicle??'',pair};
-    setState({key:identity,pair:pair??retained(),previousPair:pair?.role==='second'?pair:null,loading:false,reason:pair?pair.reason:
-     'V online datech zatím nebyl ověřen druhý trip stejného bloku.'});
-   }catch(e){
-    if(live)setState({key:identity,pair:retained(),previousPair:null,loading:false,reason:e instanceof Error?e.message:String(e)});
-   }
-  })();
-  return()=>{live=false;};
+  let live=true;const controller=new AbortController();
+  setState({key:identity,pair:null,previousPair:null,loading:true,reason:'Ověřuji denní block_id navazujících tripů.'});
+  void resolveStaticFirstBlockLinks(
+   ()=>inspectStaticBlockLinks(tripId,line,date),
+   ()=>live&&token.trim()?onlineLinks(tripId,line,date,token,controller.signal):
+    Promise.resolve(unavailable('Statický index není dostupný; online ověření nelze provést.'))
+  ).then(result=>{
+   if(live)setState({key:identity,pair:result.next??result.previous,previousPair:result.previous,
+    loading:false,reason:result.reason});
+  }).catch(e=>{
+   if(live)setState({key:identity,pair:null,previousPair:null,loading:false,reason:e instanceof Error?e.message:String(e)});
+  });
+  return()=>{live=false;controller.abort();};
  },[identity,tripId,line,token,date]);
- return state.key===identity?state:{key:identity,
-  pair:saved.current?.tripId===tripId&&saved.current?.date===date?saved.current.pair:null,
-  previousPair:null,loading:!!identity,reason:'Čekám na ověření GTFS.'};
+ return state.key===identity?state:{key:identity,pair:null,previousPair:null,
+  loading:!!identity,reason:'Čekám na ověření denního GTFS.'};
 }

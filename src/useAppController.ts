@@ -1,7 +1,9 @@
+import {trackingPresentation} from './trackingPresentation.ts';
+import {freshFeature} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
 import {useTripData,countdownSeconds} from './tripData';
-import {safeStaticServiceDate} from './staticTripAdapter.ts';
+import {scheduledTripStart} from './tripServiceDate.ts';
 import {useChainTracking} from './useChainTracking';
 import {useOrderLookup} from './useOrderLookup';
 import {departureForHandoff} from './chainHandoff';
@@ -16,7 +18,7 @@ import {useOnboardMode} from './onboard';
 import {readLastSeen,saveLastSeen,extractRecordedVehicle,saveLastSeenForService} from './lastSeen';
 import type {LastSeen} from './lastSeen';
 import {path,text,selectedTripId,vehicleId,routeOf} from './featureUtils';
-import {serviceFromFeature,unverifiedService,observeService,operatingDate,matchesCurrent} from './trackedService';
+import {serviceFromFeature,unverifiedService,observeService,operatingDate,matchesCurrent,attachTripDate,savedTripDate,clearTripDateEvidence} from './trackedService';
 import type {TrackedService} from './trackedService';
 import {useChainHandoff} from './useChainHandoff';
 import type {Feature} from './featureUtils';
@@ -49,6 +51,8 @@ export function useAppController(){
  const [active,setActive]=useState<[string,string]|null>(()=>stored(TOKEN_KEY)?recentTracking():null);
  const [trackedService,setTrackedService]=useState<TrackedService|null>(()=>stored(TOKEN_KEY)?restoreTrackedService():null);
  const [diagnostics,setDiagnostics]=useState(false);
+ const [debugEnabled,setDebugEnabled]=useState(()=>stored('casovac:debug-enabled:v1')==='true');
+ useEffect(()=>{save('casovac:debug-enabled:v1',String(debugEnabled));if(!debugEnabled)setDiagnostics(false);},[debugEnabled]);
  const [showHeadways,setShowHeadways]=useState(()=>stored('casovac:show-headways:v1')!=='false');
  const [neighbourSettings,setNeighbourSettings]=useState<NeighbourSettings>(()=>{
   try{
@@ -124,7 +128,7 @@ export function useAppController(){
  // Step C: keep the stable duty next to (not instead of) the legacy live
  // line/order tracker. Never overwrite a verified origin with a different one.
  useEffect(()=>{
-  if(!active||!chosen||selectedTrip)return;
+  if(!active||!chosen||selectedTrip||!freshFeature(chosen,Date.now()))return;
   setTrackedService(previous=>{
    const sameCurrent=!!previous&&matchesCurrent(previous,active[0],active[1]);
    const confirmedHandoff=lastHandoff?.to===active.join('/')&&
@@ -139,9 +143,9 @@ export function useAppController(){
   if(!active||!trackedService||!matchesCurrent(trackedService,active[0],active[1]))return;
   // Do not extend the expiration on each API poll.
   const raw=stored(ACTIVE_KEY);
-  let expires=Date.now()+ACTIVE_TTL;
-  try{const v=JSON.parse(raw) as {expires?:number};if(v.expires&&v.expires>Date.now())expires=v.expires;}catch{/* fine */}
-  storeTrackedService(trackedService,expires);
+  try{const v=JSON.parse(raw) as {expires?:number;line?:string;order?:string};
+   if(v.expires&&v.expires>Date.now()&&v.line===active[0]&&v.order===active[1])storeTrackedService(trackedService,v.expires);
+  }catch{/* No matching unexpired active selection. */}
  },[trackedService,active?.[0],active?.[1]]);
  useEffect(()=>{
   if(!chosen||!trackedService?.verified||!active||
@@ -150,26 +154,39 @@ export function useAppController(){
   if(last)saveLastSeenForService(trackedService,last);
  },[tripId,trackedService?.originRoute,trackedService?.sequenceId,active?.[0],active?.[1],lastSeen?.vehicle]);
 
- // A verified tracked duty still needs an exact trip match before we trust its
- // service date. No guessed date from trip_id suffix or calendar midnight.
- const staticDate=trackedService?.verified&&trackedService.currentTripId===tripId&&
-  active&&matchesCurrent(trackedService,active[0],active[1])
-  ?safeStaticServiceDate(trackedService.serviceDate,true,new Date(now)):'';
- const trip=useTripData(tripId,token.trim(),staticDate,
-  staticDate&&chosen?routeOf(chosen):'');
- const {chainDiagnostic,plannedHandoff,nextTrip,previousTrip,previousPartner,continuity}=useChainTracking({
+ // The selection's calendar date identifies the tracking session, not
+ // necessarily the GTFS service day. Resolve the exact trip from its live start.
+ const startScope=[tripId,chosen?routeOf(chosen):'',active?.join('/')??'',selectedTrip].join('|');
+ const rememberedStart=useRef<{scope:string;timestamp:number}|null>(null);
+ const observedStart=scheduledTripStart(chosen);
+ const route=chosen?routeOf(chosen):'';
+ const sameSelection=!!active&&!!trackedService&&matchesCurrent(trackedService,active[0],active[1]);
+ const retainedEvidence=sameSelection&&!selectedTrip?
+  savedTripDate(trackedService,tripId||trackedService!.currentTripId||'',route||trackedService!.currentRoute,observedStart):null;
+ if(tripId&&observedStart!==null)rememberedStart.current={scope:startScope,timestamp:observedStart};
+ const tripStartMs=observedStart??(rememberedStart.current?.scope===startScope?rememberedStart.current.timestamp:null)??retainedEvidence?.start??null;
+ const trip=useTripData(tripId,token.trim(),'',route,tripStartMs);
+ const {chainDiagnostic,plannedHandoff,nextTrip,previousTrip,previousPartner,continuity,previousContinuity}=useChainTracking({
   active,chosen,lastSeen,features,token,tripId,trip,selectedTrip,recordChain:recorder.chain
  });
- // Planned peer selection is independent of live vehiclepositions/delays.
- // A verified current GTFS stop_id is needed to avoid comparing the wrong
- // platform or the wrong direction on a repeating loop.
- const planTripId=tripId||(trackedService?.verified&&active&&
-  matchesCurrent(trackedService,active[0],active[1])?
-  trackedService.currentTripId??'':'');
- const planDate=trackedService?.verified&&planTripId&&
-  trackedService.currentTripId===planTripId&&active&&
-  matchesCurrent(trackedService,active[0],active[1])?
-  safeStaticServiceDate(trackedService.serviceDate,true,new Date(now)):'';
+ // Persist corroborated evidence in the existing unexpired tracked-service
+ // record. Manual trip inspection can never rewrite the tracked duty.
+ useEffect(()=>{
+  if(!sameSelection||selectedTrip||!tripId||tripStartMs===null||trip.loading||!trip.stops.length)return;
+  setTrackedService(previous=>{
+   if(!previous||previous.currentTripId!==tripId||previous.currentRoute!==route)return previous;
+   return trip.serviceDate?attachTripDate(previous,tripId,route,trip.serviceDate,tripStartMs,trip.stops[0]):
+    clearTripDateEvidence(previous);
+  });
+ },[sameSelection,trackedService?.currentTripId,selectedTrip,tripId,route,trip.serviceDate,tripStartMs,trip.stops,trip.loading]);
+ const planTripId=tripId||(retainedEvidence?.tripId??'');
+ // Offline restart restores the exact last trip's day, not its live position.
+ // If a new live trip is present it must resolve independently.
+ const planDate=tripId?trip.serviceDate:retainedEvidence?.date??'';
+ // With an absolute start but conflicting or absent timetable evidence,
+ // suppress a misleading guessed countdown. No timestamp -> legacy display
+ // estimate in Prague only, never a service date for a data lookup.
+ const canEstimateDate=tripStartMs===null;
  const plannedReferenceStopId=String(path(chosen,'properties.last_position.next_stop.id')??'');
  const plannedHeadways=usePlannedHeadways({enabled:showHeadways&&!!active,
   tripId:planTripId,date:planDate,referenceStopId:plannedReferenceStopId,nowMs:now});
@@ -179,7 +196,7 @@ export function useAppController(){
  });
  const plannedLiveHeadways=resolvePlannedLiveHeadways({
   planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
-  tripIds:peerPositions.tripIds
+  tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures
  });
  const age=lastFetch===null?null:Math.max(0,Math.floor((now-lastFetch)/1000));
  const gpsAge=gps?Math.max(0,Math.floor((now-gps.timestamp)/1000)):null;
@@ -196,7 +213,7 @@ export function useAppController(){
   const timestamp=remote.sourceTimestamp,metres=remote.vehicleProgress;
   if(!tripId||timestamp===null||metres===null||!vehicleCoords)return;
   const current=historyRef.current.current;
-  if(current&&current.tripId===tripId&&current.time===timestamp)return;
+  if(!freshFeature(chosen,Date.now())||current&&current.tripId===tripId&&current.time>=timestamp)return;
   historyRef.current={
    previous:current?.tripId===tripId?current:null,
    current:{tripId,time:timestamp,metres,lon:vehicleCoords[0],lat:vehicleCoords[1]}
@@ -210,16 +227,11 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[trip.tripId,trip.raw,trip.stops.length,recorder.session?.id]);
  const position=manual??(compatible?(departureDetection.phase==='waiting'?remote.index??pos.confirmedIndex??pos.baseIndex:departureDetection.displayIndex):remote.index);
- const current=position!==null?trip.stops[position]:undefined;
- const departure=current?.departure||current?.arrival||'';
- // The departure countdown is ONLY wall-clock time versus the planned GTFS time.
- // LIVE freshness decides which stop is selected, never whether this clock runs.
- const seconds=position!==null&&departure?countdownSeconds(departure,now):null;
  const destination=trip.headsign||'Směr nezjištěn';
  const firstStop=trip.stops[0];
  const firstStopDistance=firstStop&&vehicleCoords&&firstStop.lat!==null&&firstStop.lon!==null?
   distanceMeters(vehicleCoords[1],vehicleCoords[0],firstStop.lat,firstStop.lon):null;
- const firstDeparture=firstStop?countdownSeconds(firstStop.departure||firstStop.arrival,now):null;
+ const firstDeparture=firstStop?countdownSeconds(firstStop.departure||firstStop.arrival,now,trip.serviceDate,canEstimateDate):null;
  const lifecycle=chosen?stateOf(chosen):'unknown';
  const preparatory=!!chosen&&isBeforeTrip(chosen)&&terminalTrip(chosen,now);
  const firstStopWaiting=!!chosen&&!!firstStop&&
@@ -245,7 +257,7 @@ export function useAppController(){
  });
  useChainHandoff({
   enabled:!trackedService?.verified,active,chosen,plannedHandoff,continuity,nextTrip,trip,tripId,manual,
-  displayedIndex:remoteProgress.index,currentTripState:lifecycle,
+  confirmedIndex:remoteProgress.confirmedIndex,currentTripState:lifecycle,
   handoffFallbackRef,recorder,setLastHandoff,setSelectedTrip,setManual,setExpanded,
   setFeatures,setLastSeen,setLastFetch,setQuery,setActive
  });
@@ -260,7 +272,8 @@ export function useAppController(){
    !coreCandidate||!token.trim())return;
   if(coreCandidate.route===active[0]&&coreCandidate.order===active[1])return;
   if(coreCandidate.order!==trackedService.sequenceId)return;
-  if(Date.now()-coreCandidate.observedAt>90000||coreCandidate.observedAt>Date.now()+10000)return;
+  if(!freshFeature(coreCandidate.feature,Date.now()))return;
+  if(lastSeen?.lastPositionAt!=null&&coreCandidate.observedAt<=lastSeen.lastPositionAt)return;
   if(selectedTrip||manual!==null)return; // don't interrupt a manual trip/stop
   const nextService=observeService(trackedService,coreCandidate.feature,
    trackedService.serviceDate,coreCandidate.route,coreCandidate.order);
@@ -303,14 +316,13 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[coreTracking.key,coreCandidate?.tripId,coreCandidate?.route,
   coreCandidate?.observedAt,coreKey,active?.[0],active?.[1],selectedTrip,manual]);
- const terminalCountdown=terminalWaiting?firstDeparture:null;
  const displayedIndex=terminalWaiting?0:manual??(compatible?position:remoteProgress.index);
  // Visual identity can switch at the shared boundary without changing the
  // tracked trip. The physical handoff still follows live telemetry.
  const atChainBoundary=!!continuity.ok&&!!plannedHandoff&&!!nextTrip.stops.length&&
   displayedIndex!==null&&displayedIndex>=trip.stops.length-1;
  const visualLine=atChainBoundary?plannedHandoff.next.line:active?.[0]??'';
- const visualOrder=atChainBoundary?(plannedHandoff.next.order||active?.[1]||''):active?.[1]??'';
+ const visualOrder=atChainBoundary?(plannedHandoff.next.order||'?'):active?.[1]??'';
  const visualDestination=atChainBoundary?nextTrip.headsign||destination:destination;
  // Phase 5B: static platform relevance belongs to the daily GTFS bundle;
  // dynamic telemetry decides when the driver can inspect it safely.
@@ -329,13 +341,13 @@ export function useAppController(){
   Math.abs(liveDelayRaw)<3600&&evidence.fresh?liveDelayRaw:0;
  const remainingTo=(index:number)=>{
   const stop=trip.stops[index],scheduled=stop?.arrival||stop?.departure||'';
-  const planned=scheduled?countdownSeconds(scheduled,now):null;
+  const planned=scheduled?countdownSeconds(scheduled,now,trip.serviceDate,canEstimateDate):null;
   return planned===null?null:planned+liveDelaySeconds;
  };
  // Inspecting a manually selected timetable stop must never masquerade as
  // real tram progress and trigger an unrelated automatic panel.
- const autoTravelIndex=manual===null?displayedIndex:null;
- const autoTarget=autoPlan.ready?pickAutoPlatform({
+ const autoTravelIndex=manual===null&&!selectedTrip?displayedIndex:null;
+ const autoTarget=autoPlan.ready&&freshFeature(chosen,now)&&!error?pickAutoPlatform({
   stops:trip.stops,currentIndex:autoTravelIndex,entries:autoPlan.entries,
   stopMap:autoPlan.stopMap,evidence,mode:neighbourSettings.mode==='all'?'all':'important',
   remainingToCurrent:autoTravelIndex===null?null:remainingTo(autoTravelIndex),
@@ -367,17 +379,13 @@ export function useAppController(){
  });
  const highlightedStop=displayedIndex!==null?trip.stops[displayedIndex]:undefined;
  const highlightedTime=highlightedStop?.departure||highlightedStop?.arrival||'';
- const highlightedRemaining=terminalWaiting?terminalCountdown:
-  !compatible&&manual===null&&remoteProgress.predicted?
-   countdownSeconds(highlightedTime,now):seconds;
- const telemetryAge=remote.sourceAge;
- const statusColor=!chosen?'statusGray':error||age===null||age>90?'statusRed':
-  !compatible&&remoteProgress.predicted?'statusAmber':
-  telemetryAge===null?'statusGray':telemetryAge<=30?'statusGreen':telemetryAge<=90?'statusAmber':'statusRed';
- const statusDescription=!chosen?'Vůz není aktuálně nalezen':error?'Chyba připojení':
-  !compatible&&remoteProgress.predicted?'Zastávka je predikovaná podle posledního hlášení':
-  telemetryAge===null?'Čas měření polohy není dostupný':
-  'Stáří polohy '+telemetryAge+' sekund';
+ // Always calculate from the very same stop we display, including retained
+ // or corrected remote progress, GPS, terminal layover and manual selection.
+ const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
+ const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
+  hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
+  confidence:remoteProgress.confidence,dateVerified:!!trip.serviceDate});
+ const statusColor=dataState.color,statusDescription=dataState.detail;
  useEffect(()=>{
   const recordActive=recorder.session?.state==='recording'&&active&&(
    recorder.session.target.line===active[0]&&recorder.session.target.order===active[1]||
@@ -389,7 +397,7 @@ export function useAppController(){
    vehicleState:remote.vehicleState,lastStopSequence:remote.previousIndex===null?null:trip.stops[remote.previousIndex]?.sequence??null,
    nextStopSequence:remote.nextIndex===null?null:trip.stops[remote.nextIndex]?.sequence??null,
    currentIndex:displayedIndex,stopName:highlightedStop?.name??null,remotePrediction:remoteProgress.predicted,
-   predictionReason:remoteProgress.reason,predictionAgeSeconds:remoteProgress.atStopAge,
+   predictionReason:remoteProgress.reason,remoteConfidence:remoteProgress.confidence,remoteConfirmedIndex:remoteProgress.confirmedIndex,predictionAgeSeconds:remoteProgress.atStopAge,
    predictionThresholdSeconds:remoteProgress.threshold,departurePhase:departureDetection.phase,
    departureLastSwitch:departureDetection.lastSwitch,terminalWaiting,terminalName,
    sourceAgeSeconds:remote.sourceAge};
@@ -401,7 +409,7 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[recorder.session?.id,recorder.session?.state,tripId,chosen,queryMode,onboard.mode,
     compatible,remote.source,remote.status,remote.vehicleState,remote.previousIndex,
-    remote.nextIndex,displayedIndex,remoteProgress.predicted,departureDetection.phase,departureDetection.lastSwitch,terminalWaiting]);
+    remote.nextIndex,displayedIndex,remoteProgress.predicted,remoteProgress.confidence,remoteProgress.confirmedIndex,departureDetection.phase,departureDetection.lastSwitch,terminalWaiting]);
  function start(value=query){
   const parsed=parseOrder(value);if(!parsed){setError('Zadej linku a pořadí, například 25/5.');return;}
   if(!token.trim()){setSettings(true);setError('Nejdřív vlož API klíč v Nastavení.');return;}
@@ -409,6 +417,7 @@ export function useAppController(){
   const selected=results.find(item=>item.line===parsed[0]&&item.order===parsed[1]&&!item.ambiguous);
   const observed=selected?lookup.items.find(item=>selectedTripId(item)===selected.target.tripId&&
    routeOf(item)===parsed[0]):null;
+  rememberedStart.current=null;
   const date=operatingDate(Date.now());
   const initial=observed?serviceFromFeature(observed,date):null;
   const nextService=initial??unverifiedService(parsed[0],parsed[1],date);
@@ -429,13 +438,14 @@ export function useAppController(){
   setActive(parsed);
  }
  function forget(){
+  rememberedStart.current=null;
   setTrackedService(null);storeTrackedService(null);
   setNeighbourIndex(null);
   setRememberToken(false);setToken('');save(TOKEN_KEY,'');save(ACTIVE_KEY,'');setActive(null);setFeatures([]);setSelectedTrip('');setLastHandoff(null);handoffFallbackRef.current=null;setSettings(false);
  }
  function chooseTrip(id:string){setNeighbourIndex(null);setSelectedTrip(id);setManual(null);}
- return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
+ return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerSideFeatures:peerPositions.sideFeatures,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
  peerReasons:peerPositions.reasons,peerLastKnown:peerPositions.lastKnown,
  peerDutyIds:peerPositions.dutyIds,ownHeadwayDutyId:trackedService?.verified&&serviceKey(trackedService)?
-  serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
+  serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
 }

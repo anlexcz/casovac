@@ -15,10 +15,12 @@ import type {DutyPhase} from './trackedDuty.ts';
 import type {DutyTrip} from './peerDutyContinuity.ts';
 import type {Feature} from './featureUtils.ts';
 import type {PlannedHeadways,PlannedPeer} from './plannedHeadways.ts';
+import {datedTripKey} from './datedDepartures.ts';
+import {matchesScheduledStart,scheduledTripStart} from './tripServiceDate.ts';
 
-const unique=(features:Feature[],id:string,line:string,now:number)=>{
+const unique=(features:Feature[],id:string,line:string,now:number,instants?:number[])=>{
  const found=features.filter(f=>selectedTripId(f)===id&&routeOf(f)===line&&
-  freshTripPosition(f,now));
+  freshTripPosition(f,now)&&matchesScheduledStart(f,instants));
  return found.length===1?found[0]:null;
 };
 export type PeerPositionStatus={ahead:'existing'|'direct'|'provisional'|'unavailable'|'none';
@@ -32,13 +34,15 @@ export function usePlannedPeerPositions(args:{
  updatedAt:number;loading:boolean;phases:Record<Side,DutyPhase>;
  reasons:Record<Side,PeerLiveResolution['reason']|'none'>;
  lastKnown:Record<Side,{vehicle:string;observedAt:number}|null>;
- dutyIds:Record<Side,string>}{ 
+ sideFeatures:Record<Side,Feature|null>;dutyIds:Record<Side,string>}{ 
  const {enabled,planned,features,token,now,date}=args;
  const ready=enabled&&planned.status==='ready'&&!!token.trim()&&!!date;
  const ahead=ready?planned.ahead:null,behind=ready?planned.behind:null;
  // Key on the scheduled duty, not the changing reference stop. The same
  // physical peer must not be forgotten at every stop transition.
- const key=ready?[date,ahead?.tripId??'',behind?.tripId??''].join('|'):'';
+ const sideDates={ahead:ahead?.serviceDate??date,behind:behind?.serviceDate??date};
+ const sideKey=(side:Side,peer:PlannedPeer|null)=>datedTripKey(peer?.tripId??'',sideDates[side]);
+ const key=ready?JSON.stringify([date,sideKey('ahead',ahead),sideKey('behind',behind)]):'';
  const minute=Math.floor(now/60000);
  const dutyRefresh=Math.floor(now/300000);
  const [candidates,setCandidates]=useState<CandidateSet>({key:'',ahead:[],behind:[],verified:false});
@@ -54,13 +58,13 @@ export function usePlannedPeerPositions(args:{
   if(!key){setCandidates({key:'',ahead:[],behind:[],verified:false});return;}
   let alive=true;
   const first=(p:PlannedPeer|null):DutyTrip[]=>
-   p?[{tripId:p.tripId,line:p.line,startSeconds:p.departureSeconds}]:[];
+   p?[{tripId:p.tripId,line:p.line,startSeconds:p.departureSeconds,startInstants:p.startInstants}]:[];
   // Re-evaluate every five minutes as a far-away successor approaches.
   // Keep the previous verified duty while the static index is rechecked.
   setCandidates(old=>old.key===key?old:
    {key,ahead:first(ahead),behind:first(behind),verified:false});
-  void Promise.all([ahead?peerDutyCandidates(ahead,date,now):Promise.resolve([]),
-   behind?peerDutyCandidates(behind,date,now):Promise.resolve([])
+  void Promise.all([ahead?peerDutyCandidates(ahead,sideDates.ahead,now):Promise.resolve([]),
+   behind?peerDutyCandidates(behind,sideDates.behind,now):Promise.resolve([])
   ]).then(([a,b])=>{
    if(alive)setCandidates({key,ahead:a.length?a:first(ahead),behind:b.length?b:first(behind),verified:true});
   }).catch(()=>{});
@@ -73,41 +77,43 @@ export function usePlannedPeerPositions(args:{
   ahead:candidates.key===key?candidates.ahead:[],
   behind:candidates.key===key?candidates.behind:[]
  }),[candidates,key]);
- const candidateIds=[...new Set([...routes.ahead,...routes.behind].map(p=>p.tripId))];
- const candidatesKey=candidateIds.join('|');
+ const jobs=(['ahead','behind'] as const).flatMap(side=>routes[side].map(p=>({...p,date:sideDates[side]})));
+ const candidatesKey=JSON.stringify(jobs.map(p=>datedTripKey(p.tripId,p.date)));
  const allLocal=remote.key===key?[...features,...remote.values]:features;
  // One shared observation store for all panels. Original origin timestamps
  // remain untouched; HTTP success without a trip never deletes its sample.
- vehicleObservations.observeMany(date,allLocal,now);
+ for(const job of jobs){
+  vehicleObservations.observeMany(job.date,allLocal.filter(f=>selectedTripId(f)===job.tripId&&
+   routeOf(f)===job.line&&matchesScheduledStart(f,job.startInstants)),now);
+ }
  const remember=(side:Side,peer:PlannedPeer|null)=>{
   if(!peer)return;
-  const original=unique(allLocal,peer.tripId,peer.line,now);
+  const original=unique(allLocal,peer.tripId,peer.line,now,peer.startInstants);
   if(original&&vehicleId(original)!=='—'){
-   known.current.set(side+'|'+peer.tripId,vehicleId(original));
+   known.current.set(side+'|'+sideKey(side,peer),vehicleId(original));
    const block=routes[side].find(item=>item.tripId===peer.tripId)?.blockId;
-   if(block)known.current.set('block|'+date+'|'+block,vehicleId(original));
+   if(block)known.current.set('block|'+sideDates[side]+'|'+block,vehicleId(original));
    if(known.current.size>60)known.current.delete(known.current.keys().next().value!);
   }
  };
  remember('ahead',ahead);remember('behind',behind);
  useEffect(()=>{
   if(!key||!candidatesKey){setRemote({key:'',values:[],updatedAt:0,loading:false});return;}
-  let alive=true;
-  const jobs=[...routes.ahead,...routes.behind];
-  const distinct=[...new Map(jobs.map(j=>[j.tripId,j])).values()];
+  let alive=true;const controller=new AbortController();
+  const distinct=[...new Map(jobs.map(j=>[datedTripKey(j.tripId,j.date),j])).values()];
   // Prefer existing line snapshot when it is fresh. Fetch only missing
   // exact trips, including a successor that crossed a route boundary.
-  const missing=distinct.filter(p=>!unique(features,p.tripId,p.line,Date.now()));
-  setRemote(old=>({...old,key,loading:!!missing.length}));
+  const missing=distinct.filter(p=>!unique(features,p.tripId,p.line,Date.now(),p.startInstants));
+  setRemote(old=>({key,values:old.key===key?old.values:[],updatedAt:old.key===key?old.updatedAt:0,loading:!!missing.length}));
   if(!missing.length){
-   setRemote(old=>({...old,key,loading:false,updatedAt:Date.now()}));
+   setRemote(old=>({key,values:old.key===key?old.values:[],loading:false,updatedAt:Date.now()}));
    return;
   }
   void Promise.all(missing.map(async p=>{
    try{
-    const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,60000,'low');
+    const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,60000,'medium',{signal:controller.signal,source:'plannedPeerPositions'});
     return exactTripPosition(response,{tripId:p.tripId,line:p.line,
-     order:'',scheduledGap:0,departureSeconds:p.startSeconds,referenceStopId:''});
+     order:'',scheduledGap:0,departureSeconds:p.startSeconds,referenceStopId:'',serviceDate:p.date,startInstants:p.startInstants});
    }catch{return null;}
   })).then(values=>{
    if(!alive)return;
@@ -115,14 +121,14 @@ export function usePlannedPeerPositions(args:{
    // The shared store rejects older origin timestamps and preserves missing
    // observations for 180s without pretending they are LIVE after 90s.
    const received=Date.now();
-   vehicleObservations.observeMany(date,values.filter((v):v is Feature=>v!==null),received);
+   missing.forEach((job,i)=>{const f=values[i];if(f)vehicleObservations.observe(job.date,f,received);});
    setRemote(old=>({key,values:[...new Map([
     ...(old.key===key?old.values:[]),
     ...values.filter((v):v is Feature=>v!==null)
-   ].map(v=>[selectedTripId(v),v])).values()],
+   ].map(v=>[JSON.stringify([selectedTripId(v),scheduledTripStart(v)]),v])).values()],
     updatedAt:received,loading:false}));
   });
-  return()=>{alive=false;};
+  return()=>{alive=false;controller.abort();};
  // One immediate fetch on selection and then at most once per minute.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key,candidatesKey,minute,token]);
@@ -131,16 +137,17 @@ export function usePlannedPeerPositions(args:{
   if(!peer)return {feature:null,tripId:'',source:'none' as const,reason:'none' as const};
   const available=routes[side];
   const block=available.find(item=>item.tripId===peer.tripId)?.blockId;
-  const anchor=known.current.get(side+'|'+peer.tripId)||
-   (block?known.current.get('block|'+date+'|'+block):undefined);
-  const cached=available.map(candidate=>vehicleObservations.retained(date,candidate.tripId,now))
+  const anchor=known.current.get(side+'|'+sideKey(side,peer))||
+   (block?known.current.get('block|'+sideDates[side]+'|'+block):undefined);
+  const cached=available.map(candidate=>vehicleObservations.retained(sideDates[side],candidate.tripId,now))
    .filter((feature):feature is Feature=>feature!==null);
   const found=selectDutyLive({originalTripId:peer.tripId,candidates:available,
    features:[...current,...cached],now,anchor});
   if(!found.feature)return {feature:null,tripId:'',source:'unavailable' as const,
    reason:found.reason};
   const own=unique(features,found.tripId,
-   available.find(item=>item.tripId===found.tripId)?.line??peer.line,now);
+   available.find(item=>item.tripId===found.tripId)?.line??peer.line,now,
+   available.find(item=>item.tripId===found.tripId)?.startInstants);
   return {feature:found.feature,tripId:found.tripId,reason:found.reason,
    source:found.confidence==='provisional'?'provisional' as const:
     own?'existing' as const:'direct' as const};
@@ -150,26 +157,27 @@ export function usePlannedPeerPositions(args:{
   if(!peer)return null;
   const ids=routes[side].map(c=>c.tripId);
   for(const id of [...ids].reverse()){
-   const item=vehicleObservations.get(date,id);
-   if(item&&vehicleObservations.quality(date,id,now)!=='expired')
+   const item=vehicleObservations.get(sideDates[side],id);
+   if(item&&vehicleObservations.quality(sideDates[side],id,now)!=='expired')
     return {vehicle:item.vehicle,observedAt:item.observedAt};
   }
   return null;
  };
  return {
+  sideFeatures:{ahead:first.feature,behind:second.feature},
   features:[...new Set([first.feature,second.feature].filter((v):v is Feature=>v!==null))],
   status:{ahead:first.source,behind:second.source},
   reasons:{ahead:first.reason,behind:second.reason},
   tripIds:{ahead:first.tripId,behind:second.tripId},
   updatedAt:remote.updatedAt,loading:remote.loading,
   phases:{ahead:candidates.verified&&candidates.key===key?
-   dutyPhase({candidates:routes.ahead,date,now,feature:first.feature}):'unknown',
+   dutyPhase({candidates:routes.ahead,date:sideDates.ahead,now,feature:first.feature}):'unknown',
    behind:candidates.verified&&candidates.key===key?
-   dutyPhase({candidates:routes.behind,date,now,feature:second.feature}):'unknown'},
+   dutyPhase({candidates:routes.behind,date:sideDates.behind,now,feature:second.feature}):'unknown'},
   lastKnown:{ahead:lastKnown('ahead',ahead),behind:lastKnown('behind',behind)},
   dutyIds:{ahead:candidates.verified&&candidates.key===key&&routes.ahead[0]?.blockId?
-   'block:'+routes.ahead[0].blockId:'trip:'+(ahead?.tripId??''),
+   'block:'+datedTripKey(routes.ahead[0].blockId,sideDates.ahead):'trip:'+sideKey('ahead',ahead),
    behind:candidates.verified&&candidates.key===key&&routes.behind[0]?.blockId?
-    'block:'+routes.behind[0].blockId:'trip:'+(behind?.tripId??'')}
+    'block:'+datedTripKey(routes.behind[0].blockId,sideDates.behind):'trip:'+sideKey('behind',behind)}
  };
 }

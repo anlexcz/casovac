@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findPlannedHandoff,verifyHandoffStops,departureForHandoff} from '../src/chainHandoff.ts';
+import {findPlannedHandoff,verifyHandoffStops,departureForHandoff,hasConfirmedHandoffBoundary} from '../src/chainHandoff.ts';
 import {continuousStops} from '../src/chainStops.ts';
 import {selectTrip} from '../src/tripSelection.ts';
 
@@ -117,4 +117,20 @@ test('rejects unrealistically long chain layover and backward schedule',()=>{
  const after=[stop('TERMINAL','13:29:00'),stop('B','13:31:00',2)];
  assert.equal(verifyHandoffStops(before,after).ok,false);
  assert.equal(verifyHandoffStops(before,[{...after[0],arrival:'12:48:00',departure:'12:48:00'},after[1]]).ok,false);
+});
+
+test('predicted departure from the penultimate stop is not confirmed evidence',()=>{
+ const speculative={...progress,index:27,predicted:true};
+ const common={stopsCount:28,apiAge:5,now,sourceTripState:'at_stop',progress:speculative,gpsDeparture:gps};
+ const evidence=departureForHandoff({...common,remote:remote('at_stop',26,27)});
+ assert.equal(evidence.ok,false);
+ assert.match(evidence.reason,/predikovaný/);
+});
+test('runtime handoff requires a confirmed boundary or independently ended trip',()=>{
+ const common={currentTripState:'at_stop',nextState:'on_track',stopsCount:28};
+ assert.equal(hasConfirmedHandoffBoundary({...common,confirmedIndex:26}),false);
+ assert.equal(hasConfirmedHandoffBoundary({...common,confirmedIndex:null}),false);
+ assert.equal(hasConfirmedHandoffBoundary({...common,confirmedIndex:27}),true);
+ assert.equal(hasConfirmedHandoffBoundary({...common,confirmedIndex:27,nextState:'before_track'}),false);
+ assert.equal(hasConfirmedHandoffBoundary({...common,currentTripState:'after_track',confirmedIndex:26,nextState:'before_track'}),true);
 });

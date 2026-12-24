@@ -61,7 +61,7 @@ export default function RawDebug(){
  const read=async(id:string,title:string,url:string):Promise<Probe>=>{
   const started=Date.now();
   try{
-   const data=await golemioJson<unknown>(url,token.trim(),0,'low');
+   const data=await golemioJson<unknown>(url,token.trim(),0,'low',{source:'rawDebug'});
    return {id,title,url,receivedAt:new Date().toISOString(),elapsedMs:Date.now()-started,ok:true,data};
   }catch(e){
    return {id,title,url,receivedAt:new Date().toISOString(),elapsedMs:Date.now()-started,ok:false,

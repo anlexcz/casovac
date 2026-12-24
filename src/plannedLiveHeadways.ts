@@ -2,18 +2,18 @@
  * The planned side/identity is authoritative. A live snapshot must never
  * replace the chosen peer merely because another vehicle is closer.
  */
-import {observationTimestamp} from './remoteTracking.ts';
+import {freshFeature} from './telemetry.ts';
 import {orderOf,path,routeOf,selectedTripId,stateOfFeature,vehicleId} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
 import type {PlannedHeadways,PlannedPeer} from './plannedHeadways.ts';
+import {matchesScheduledStart} from './tripServiceDate.ts';
 
 export type PlannedLivePeer={seconds:number;order:string};
 export type PlannedLiveHeadways={ahead:PlannedLivePeer|null;behind:PlannedLivePeer|null};
 const EMPTY:PlannedLiveHeadways={ahead:null,behind:null};
 
 function fresh(feature:Feature,now:number):boolean{
- const observed=observationTimestamp(feature);
- return observed!==null&&observed<=now+10000&&now-observed<=90000&&
+ return freshFeature(feature,now)&&
   ['on_track','at_stop'].includes(stateOfFeature(feature));
 }
 function delay(feature:Feature):number|null{
@@ -40,18 +40,19 @@ export function verifiedPeerDelay(feature:Feature|null,now:number):number|null{
 }
 export function resolvePlannedLiveHeadways(args:{
  planned:PlannedHeadways;selected:Feature|null;features:Feature[];now:number;
- tripIds?:{ahead:string;behind:string};
+ tripIds?:{ahead:string;behind:string};sideFeatures?:Record<'ahead'|'behind',Feature|null>;
 }):PlannedLiveHeadways{
- const {planned,selected,features,now,tripIds}=args;
+ const {planned,selected,features,now,tripIds,sideFeatures}=args;
  if(planned.status!=='ready'||!selected||!fresh(selected,now))return EMPTY;
  const ownDelay=delay(selected);
  if(ownDelay===null)return EMPTY;
  const resolve=(peer:PlannedPeer|null,side:'ahead'|'behind'):PlannedLivePeer|null=>{
   if(!peer)return null;
   const observedTrip=tripIds?.[side]||peer.tripId;
-  const matches=features.filter(feature=>
+  const candidates=sideFeatures?(sideFeatures[side]?[sideFeatures[side]!]:[]):features;
+  const matches=candidates.filter(feature=>
    selectedTripId(feature)===observedTrip&&
-   (observedTrip!==peer.tripId||routeOf(feature)===peer.line));
+   (observedTrip!==peer.tripId||routeOf(feature)===peer.line&&matchesScheduledStart(feature,peer.startInstants)));
   if(matches.length!==1)return null;
   const feature=matches[0];
   if(!fresh(feature,now)||vehicleId(feature)==='—'||

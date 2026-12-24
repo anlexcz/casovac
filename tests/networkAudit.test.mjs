@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {endpointLabel,recordNetworkEvent,networkAuditReport,clearNetworkAudit,setNetworkAuditScenario} from '../src/networkAudit.ts';
@@ -10,25 +11,43 @@ test('audit endpoint masks IDs and sensitive query values',()=>{
  assert.ok(!endpoint.includes('U1234'));
 });
 
-test('audit does not store token, response body or full URL; reports real HTTP separately',()=>{
+test('audit does not store token, response body or full URL; reports real HTTP separately',async()=>{
  const values=new Map();
  const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
  globalThis.window={sessionStorage:storage,location:{origin:'https://anlexcz.github.io'}};
- clearNetworkAudit();
+ await clearNetworkAudit();
  setNetworkAuditScenario('tracking-15m');
  const url='https://api.golemio.cz/v2/vehiclepositions?routeShortName=9&access_token=SECRET';
  recordNetworkEvent({source:'golemioClient',url,kind:'cache',ttlMs:30000});
  recordNetworkEvent({source:'golemioClient',url,kind:'coalesced',ttlMs:30000});
  recordNetworkEvent({source:'golemioClient',url,kind:'http',status:200,durationMs:102});
  recordNetworkEvent({source:'golemioClient',url,kind:'http',status:429,durationMs:250});
- const report=networkAuditReport();
+ const report=await networkAuditReport();
  assert.equal(report.scenario,'tracking-15m');
  assert.equal(report.summary[0].http,2);
  assert.equal(report.summary[0].cache,1);
  assert.equal(report.summary[0].coalesced,1);
  assert.equal(report.summary[0].rateLimited,1);
  assert.equal(report.summary[0].meanDurationMs,176);
- assert.ok(!JSON.stringify([...values.values()]).includes('SECRET'));
+ assert.ok(!JSON.stringify(report).includes('SECRET'));
+ assert.equal(report.days[0].http,2);
+ assert.equal(report.storage,'persistent');
  assert.equal(report.events.every(event=>event.scenario==='tracking-15m'),true);
  delete globalThis.window;
+});
+test('endpoint allowlist masks vehicle trip ID, unknown routes, and query values',()=>{
+ assert.equal(endpointLabel('https://api.golemio.cz/v2/vehiclepositions/SECRET?includeNotTracking=true&access_token=X'),'golemio/v2/vehiclepositions/:id?includeNotTracking');
+ assert.equal(endpointLabel('https://api.golemio.cz/v2/sensitive/RANDOM'),'golemio/other-endpoint');
+ assert.equal(endpointLabel('https://secret.example.com/person/abc'),'other-endpoint');
+});
+test('failed 2xx payload, aborted attempt and rate-limited queue are distinct',async()=>{
+ await clearNetworkAudit();
+ const url='https://api.golemio.cz/v2/vehiclepositions';
+ recordNetworkEvent({source:'PRIVATE-ID',url,kind:'http',status:200,outcome:'error',durationMs:10});
+ recordNetworkEvent({source:'golemioClient',url,kind:'http',outcome:'aborted',durationMs:20});
+ recordNetworkEvent({source:'golemioClient',url,kind:'rejected',status:429});
+ const report=await networkAuditReport();
+ assert.equal(report.total.http,2);assert.equal(report.total.errors,1);assert.equal(report.total.aborted,1);
+ assert.equal(report.total.successes,0);assert.equal(report.total.rateLimited,0);assert.equal(report.total.rejected,1);
+ assert.equal(report.total.p95,20);assert.ok(!JSON.stringify(report).includes('PRIVATE-ID'));
 });

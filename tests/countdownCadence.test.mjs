@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {countdownSeconds} from '../src/tripData.ts';
 import {OWN_VEHICLE_POLL_MS,OWN_VEHICLE_RETAIN_MS,NEIGHBOUR_POLL_MS,NEIGHBOUR_RETAIN_MS,UPCOMING_STOP_COUNT} from '../src/pollingCadence.ts';
 
-const local=(h,m,s)=>new Date(2026,10,8,h,m,s).getTime();
+const local=(h,m,s)=>Date.parse('2026-11-08T'+[h,m,s].map(x=>String(x).padStart(2,'0')).join(':')+'+01:00');
 
 test('existing traffic sign convention remains unchanged: before negative, after positive',()=>{
  const ahead=countdownSeconds('17:06:00',local(17,5,25));

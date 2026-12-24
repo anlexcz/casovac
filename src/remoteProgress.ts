@@ -2,11 +2,19 @@ import {useRef} from 'react';
 import type {RemoteState} from './remoteTracking';
 import type {Stop} from './tripData';
 
+export type ProgressConfidence='confirmed'|'predicted'|'estimated'|'retained'|'terminal'|'unknown';
 export type RemoteProgress={
  index:number|null;predicted:boolean;reason:string;
- atStopAge:number|null;threshold:number|null;
+ atStopAge:number|null;threshold:number|null;confidence:ProgressConfidence;
+ confirmedIndex:number|null;
 };
-type Memory={tripId:string;index:number|null;sourceTimestamp:number|null};
+type ConfirmedStop={index:number;timestamp:number;state:string};
+type Prediction={index:number;timestamp:number};
+type Memory={tripId:string;confirmed:ConfirmedStop|null;prediction:Prediction|null;
+ blockedPredictionAt:number|null};
+export const emptyRemoteProgressMemory=():Memory=>({
+ tripId:'',confirmed:null,prediction:null,blockedPredictionAt:null
+});
 const parseClock=(value:string,reference:number):number|null=>{
  const m=/^(\d{1,2}):(\d{2}):(\d{2})$/.exec(value);
  if(!m)return null;
@@ -27,51 +35,101 @@ export type ProgressInput={
 };
 export function calculateRemoteProgress(input:ProgressInput,memory:Memory):RemoteProgress{
  const {tripId,stops,remote,vehicle,now,terminalWaiting}=input;
- if(memory.tripId!==tripId){memory.tripId=tripId;memory.index=null;memory.sourceTimestamp=null;}
+ if(memory.tripId!==tripId)Object.assign(memory,emptyRemoteProgressMemory(),{tripId});
  const base=remote.index;
- if(!tripId||!stops.length||base===null){
-  return {index:base,predicted:false,reason:remote.reason,atStopAge:null,threshold:null};
+ const result=(index:number|null,confidence:ProgressConfidence,reason:string,
+  atStopAge:number|null=null,threshold:number|null=null):RemoteProgress=>({
+  index,confidence,predicted:confidence==='predicted',reason,atStopAge,threshold,
+  confirmedIndex:memory.confirmed?.index??null
+ });
+ if(!tripId||!stops.length||base===null||!Number.isInteger(base)||base<0||base>=stops.length){
+  return result(null,'unknown',remote.reason);
  }
- const validData=remote.apiAge!==null&&remote.apiAge<=45&&
-  remote.sourceAge!==null&&remote.sourceAge<=100&&
-  remote.status!=='off-route'&&remote.status!=='stale';
- const held=remote.vehicleState==='at_stop'&&remote.previousIndex!==null;
- const stopIndex=held?remote.previousIndex!:base;
- const age=held&&remote.sourceTimestamp!==null?Math.max(0,(now-remote.sourceTimestamp)/1000):null;
+ const observedAt=remote.sourceTimestamp;
+ const timestampValid=observedAt!==null&&Number.isFinite(observedAt)&&
+  observedAt<=now+10000&&now-observedAt<=90000&&
+  remote.sourceAge!==null&&remote.sourceAge>=0&&remote.sourceAge<=90;
+ // A stop ID/geometry estimate alone is not proof of arrival/departure.
+ // Only the explicit sequence matching the reported vehicle state may change
+ // the confirmed timeline or contradict an earlier prediction.
+ const held=remote.vehicleState==='at_stop'&&remote.previousIndex===base;
+ const moving=remote.vehicleState==='on_track'&&remote.nextIndex===base;
+ const verified=remote.status==='confirmed'&&timestampValid&&
+  remote.apiAge!==null&&remote.apiAge>=0&&remote.apiAge<=50&&(held||moving);
+ const stopIndex=base;
+ const age=held&&observedAt!==null?Math.max(0,(now-observedAt)/1000):null;
  const after=stops[stopIndex+1];
  const current=stops[stopIndex];
- const clockReference=remote.sourceTimestamp??now;
+ const clockReference=observedAt??now;
  const plannedCurrent=current?parseClock(current.departure||current.arrival,clockReference):null;
  const plannedNext=after?parseClock(after.arrival||after.departure,clockReference):null;
  const interval=plannedCurrent!==null&&plannedNext!==null?
   Math.max(0,Math.round((plannedNext-plannedCurrent)/1000)):null;
- // Median observed interval from at_stop to the next on_track observation
- // is around a minute, but that includes Golemio's reporting latency.
- // Switch earlier, once the last stop observation has aged ~36–45 s,
- // not immediately when a planned timetable departure has elapsed.
+ // Keep the existing operational prediction thresholds. Correction is only
+ // about the ordering and authority of evidence, not changing timing policy.
  const threshold=interval!==null&&interval<=75?36:interval!==null&&interval<=135?40:45;
  const delay=delaySeconds(vehicle);
  const expected=plannedCurrent!==null&&delay!==null?plannedCurrent+delay*1000+10000:null;
- const likelyLeft=validData&&!terminalWaiting&&held&&after&&age!==null&&age>=threshold&&
+ const likelyLeft=verified&&remote.apiAge!==null&&remote.apiAge<=45&&
+  !terminalWaiting&&held&&!!after&&age!==null&&age>=threshold&&
   (expected===null||now>=expected)&&
   (plannedNext===null||plannedCurrent===null||plannedNext>plannedCurrent)&&
   remote.nextIndex===stopIndex+1;
- let proposal=base;
- let predicted=false;
- if(likelyLeft){proposal=stopIndex+1;predicted=true;}
- // Do not bounce back to the previous platform while Golemio repeats the
- // exact same at_stop record. Never leap over an unconfirmed stop.
- const previous=memory.index;
- if(previous!==null&&proposal!==null&&proposal<previous)proposal=previous;
- if(proposal!==null&&(previous===null||proposal>previous))memory.index=proposal;
- if(remote.sourceTimestamp!==null)memory.sourceTimestamp=remote.sourceTimestamp;
- if(terminalWaiting)return {index:0,predicted:false,reason:'Čekání na konečné.',atStopAge:age,threshold};
- return {index:proposal,predicted:predicted&&proposal===stopIndex+1,
-  reason:predicted?'Předpokládaný odjezd: čas od posledního hlášení v zastávce, zpoždění a navazující pořadí.':
-   remote.reason,atStopAge:age,threshold};
+
+ if(terminalWaiting){
+  // Origin layover is an explicit mode, never a speculative departure.
+  memory.prediction=null;memory.blockedPredictionAt=null;
+  if(verified&&base===0&&observedAt!==null&&
+     (!memory.confirmed||observedAt>memory.confirmed.timestamp)){
+   memory.confirmed={index:0,timestamp:observedAt,state:remote.vehicleState};
+  }
+  return result(0,'terminal','Čekání na konečné.',age,threshold);
+ }
+
+ const previous=memory.confirmed;
+ const newerVerified=verified&&observedAt!==null&&
+  (!previous||observedAt>previous.timestamp)&&
+  (!previous||base>=previous.index);
+ if(newerVerified&&observedAt!==null){
+  const corrected=memory.prediction!==null&&base<memory.prediction.index;
+  memory.confirmed={index:base,timestamp:observedAt,state:remote.vehicleState};
+  memory.prediction=null;
+  // A delayed but newer at_stop can already be older than the prediction
+  // threshold when received. Never immediately re-predict from that same
+  // contradicting sample; wait for another observation in this special case.
+  memory.blockedPredictionAt=corrected&&age!==null&&age>=threshold?observedAt:null;
+ }
+
+ const confirmed=memory.confirmed;
+ const sameObservation=verified&&confirmed!==null&&observedAt===confirmed.timestamp&&
+  base===confirmed.index&&remote.vehicleState===confirmed.state;
+ // Cached/equal or older data cannot erase an outstanding prediction, nor
+ // turn it into a confirmed departure. Only a strictly newer verified sample
+ // may resolve it. A stale prediction remains visibly marked as an estimate.
+ if(memory.prediction){
+  return result(memory.prediction.index,'predicted',sameObservation&&
+   memory.prediction.timestamp===observedAt?
+   'Předpokládaný odjezd: čekám na nové potvrzení.':
+   'Poslední predikovaný odjezd: novější ověřené hlášení není k dispozici.',age,threshold);
+ }
+ if(likelyLeft&&sameObservation&&observedAt!==null&&memory.blockedPredictionAt!==observedAt){
+  memory.prediction={index:stopIndex+1,timestamp:observedAt};
+  return result(stopIndex+1,'predicted',
+   'Předpokládaný odjezd: čas od posledního hlášení v zastávce, zpoždění a navazující pořadí.',age,threshold);
+ }
+ if(sameObservation){
+  return result(base,'confirmed',remote.reason,age,threshold);
+ }
+ if(confirmed&&(observedAt===null||observedAt<=confirmed.timestamp||
+    base<confirmed.index||remote.status==='stale'||remote.status==='off-route')){
+  return result(confirmed.index,'retained','Poslední potvrzená zastávka: novější ověřená poloha chybí nebo je v rozporu.',age,threshold);
+ }
+ // An unverified geometry/stop-ID estimate remains useful in the absence of
+ // explicit sequence telemetry. It never advances the confirmed timeline.
+ return result(base,'estimated',remote.reason,age,threshold);
 }
 
 export function useRemoteProgress(input:ProgressInput):RemoteProgress{
- const memory=useRef<Memory>({tripId:'',index:null,sourceTimestamp:null});
+ const memory=useRef<Memory>(emptyRemoteProgressMemory());
  return calculateRemoteProgress(input,memory.current);
 }

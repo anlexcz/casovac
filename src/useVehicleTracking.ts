@@ -7,7 +7,7 @@ import type {TrackedService} from './trackedService.ts';
 import {selectTrip,stateOf} from './tripSelection';
 import {readLastSeen,saveLastSeen,extractRecordedVehicle} from './lastSeen';
 import type {LastSeen} from './lastSeen';
-import {observationTimestamp} from './remoteTracking';
+import {observationTimestamp,freshFeature} from './telemetry.ts';
 import {path,normalize,orderOf,vehicleId,selectedTripId} from './featureUtils';
 import type {Feature,Obj} from './featureUtils';
 import type {GpsFix} from './position';
@@ -51,7 +51,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    try{
     const url=new URL(API);url.searchParams.set('routeShortName',active![0]);url.searchParams.set('limit','1000');
     url.searchParams.set('includeNotTracking','true');
-    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),12000);
+    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),12000,'high',{signal:controller.signal,source:'ownVehicle'});
     if(!alive||controller.signal.aborted)return;
     if(!data||typeof data!=='object'||!Array.isArray((data as Obj).features))throw Error('Neplatná odpověď živých poloh');
     if(alive&&generation===requestRef.current){
@@ -97,7 +97,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        const globalUrl=new URL(API);
        globalUrl.searchParams.set('includeNotTracking','true');
        globalUrl.searchParams.set('limit','3000');
-       const body:unknown=await golemioJson<unknown>(globalUrl.toString(),token.trim(),30000);
+       const body:unknown=await golemioJson<unknown>(globalUrl.toString(),token.trim(),30000,'high',{signal:controller.signal,source:'ownVehicle-fallback'});
        if(!controller.signal.aborted){
         const all=body&&typeof body==='object'&&Array.isArray((body as Obj).features)?
          (body as {features:Feature[]}).features:[];
@@ -116,6 +116,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        }
       }catch(e){if(controller.signal.aborted)throw e;queryMode='globalScanError';}
      }
+     if(!alive||controller.signal.aborted)return;
      if(related)setRelatedVehicle(related);
      // The initial response and its non-tracking fallback are kept separate for
      // diagnostics: a vehicle may exist in one but not in the other.
@@ -141,7 +142,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
       source:selected?(selected===handoffFallbackRef.current?.feature?'handoff_pending':'unique_order'):'ambiguous_or_missing',candidateVehicles:candidates,queryMode});
      // A retained snapshot must not update lastSeenAt as though Golemio
      // had just measured the tram again. Only a newly received feature can.
-     if(selected&&(standard.includes(selected)||queryMode==='knownVehicle')&&
+     if(selected&&freshFeature(selected,Date.now())&&(standard.includes(selected)||queryMode==='knownVehicle')&&
       selected!==handoffFallbackRef.current?.feature){
       const loc=selected.geometry?.coordinates;
       const coords=Array.isArray(loc)&&loc.length>=2?loc:null;
@@ -153,7 +154,8 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        lastStop:String(path(p,'last_stop.name')??''),nextStop:String(path(p,'next_stop.name')??''),
        state:String(path(p,'state_position')??''),
        route:String(path(selected,'properties.trip.gtfs.route_short_name')??active![0])};
-      if(value.vehicle!=='—'){saveLastSeen(value);setLastSeen(value);}
+      if(value.vehicle!=='—'&&value.lastPositionAt!==null&&
+       (known?.lastPositionAt==null||value.lastPositionAt>known.lastPositionAt)){saveLastSeen(value);setLastSeen(value);}
       setRelatedVehicle(null);
      }
      setFeatures(fetched);setQueryMode(queryMode);setTerminalCandidates(terminalCandidatesFound);setLastFetch(Date.now());setError('');
@@ -162,7 +164,9 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    finally{busy=false;if(alive)setLoading(false);}
   }
   void refresh();const timer=setInterval(()=>void refresh(),OWN_VEHICLE_POLL_MS);
-  return()=>{alive=false;clearInterval(timer);controller.abort();};
+  const reconnect=()=>void refresh();
+  window.addEventListener('online',reconnect);
+  return()=>{alive=false;clearInterval(timer);window.removeEventListener('online',reconnect);controller.abort();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
  return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading};
 }
