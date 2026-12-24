@@ -48,7 +48,7 @@ export default function StopNeighbours({
  const ownDelay=ownMeasurement?.data.ownSchedule===ownSchedule&&(ownQuality==='fresh'||ownQuality==='last-known')?ownMeasurement.data.ownDelay:null;
  const quality=(entry:(typeof stable.entries)[number])=>observationQuality(entry.lastLiveAt,clock);
  const usable=(entry:(typeof stable.entries)[number])=>quality(entry)==='fresh'||quality(entry)==='last-known';
- const source=(q:string)=><span className={'sn-plan-tag sn-source-'+q}>{q==='fresh'?'LIVE':q==='last-known'?'POSL.':'JŘ'}</span>;
+ const source=(q:string)=><span title={q==='fresh'?'Čerstvá živá data':q==='last-known'?'Poslední známá data':'Podle jízdního řádu'} className={'sn-plan-tag sn-source-'+q}>{q==='fresh'?'LIVE':q==='last-known'?'POSL.':'JŘ'}</span>;
  const rowsRef=useRef<HTMLDivElement>(null);
  const previousRects=useRef(new Map<string,number>());
  useLayoutEffect(()=>{
@@ -108,7 +108,7 @@ export default function StopNeighbours({
  };
  const own=<div className="sn-row sn-own" key="own" data-neighbour-key="own" aria-label="Tvůj spoj">
   <span className="sn-arrow sn-arrow-same">→</span>
-  <span className="sn-badge">{ownLine}/{ownOrder}</span>
+  <span className="sn-badge">{ownLine}/{ownOrder}<small className="sn-own-label">Vlastní</small></span>
   <span className="sn-vehicle">{ownVehicle?'#'+ownVehicle:'—'}</span>
   <span className="sn-delay sn-tone-neutral">{source(ownDelay===null?'unknown':ownQuality)}{ownDelay!==null&&formatNeighbourDelay(ownDelay)}</span>
   <time className="sn-time" title={ownSchedule}>0:00</time>
@@ -125,7 +125,7 @@ export default function StopNeighbours({
   {timeline.length>0&&<div className="sn-rows" ref={rowsRef}>{timeline.map(x=>x.node)}</div>}
   <div className="sn-fixed-status" role="status" title={error||notice.detail}>
    <span>{loading?(timeline.length?'Aktualizuji…':'Načítám…'):error?'Výpadek · '+notice.text:notice.text}</span>
-   <span>{updatedAt>0?Math.max(0,Math.floor((clock-updatedAt)/1000))+' s':'—'}</span>
+   <span title="Stáří posledního dokončeného načtení">{updatedAt>0?Math.max(0,Math.floor((clock-updatedAt)/1000))+' s':'—'}</span>
   </div>
  </div>;
 }
