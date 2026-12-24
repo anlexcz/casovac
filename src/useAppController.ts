@@ -375,7 +375,9 @@ export function useAppController(){
  const stopNeighbours=useStopNeighbours({
   enabled:neighbourSettings.enabled&&!!active,token:token.trim(),now,
   ownFeature:chosen,ownTripId:tripId,stops:trip.stops,rawTrip:trip.raw,knownFeatures:features,staticDate:planDate,currentIndex:displayedIndex,
-  requestedIndex:neighbourIndex??effectiveAutoNeighbourIndex,settings:neighbourSettings
+  requestedIndex:neighbourIndex??effectiveAutoNeighbourIndex,settings:neighbourSettings,
+  panelActive:!settings&&!diagnostics&&(neighbourIndex!==null||effectivePinnedAutoIndex!==null),
+  prefetchActive:neighbourSettings.mode!=='off'&&!settings&&!diagnostics
  });
  const highlightedStop=displayedIndex!==null?trip.stops[displayedIndex]:undefined;
  const highlightedTime=highlightedStop?.departure||highlightedStop?.arrival||'';
