@@ -47,7 +47,8 @@ export function reconcileNeighbours(
    return {row:current,missingCycles:0,lastSeen:now,
     lastLiveAt:current.delay!==null?(current.observedAt===undefined?now:current.observedAt):null,exiting:false};
   }
-  if(current.delay!==null&&current.observedAt!==null){
+  if(current.delay!==null&&current.observedAt!==null&&
+   (current.observedAt===undefined||entry.lastLiveAt===null||current.observedAt>=entry.lastLiveAt)){
    return {row:{...current,
      order:current.order==='?'&&entry.row.order!=='?'?entry.row.order:current.order,
      vehicle:current.vehicle||entry.row.vehicle},
