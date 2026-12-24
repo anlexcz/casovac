@@ -10,22 +10,24 @@ import {observationQuality} from './telemetry.ts';
 import {datedTripKey} from './datedDepartures.ts';
 
 type Props={
- data:NeighbourResult|null;loading:boolean;error:string;updatedAt:number;
+ clockNow?:number;data:NeighbourResult|null;loading:boolean;error:string;updatedAt:number;
  liveIncomplete?:boolean;
  ownLine:string;ownOrder:string;ownVehicle:string;
  colourOrder:NeighbourSettings['colourOrder'];
  tolerance:number;hysteresis:number;
 };
 export default function StopNeighbours({
- data,loading,error,updatedAt,ownLine,ownOrder,ownVehicle,liveIncomplete=false,
+ data,clockNow,loading,error,updatedAt,ownLine,ownOrder,ownVehicle,liveIncomplete=false,
  colourOrder,tolerance,hysteresis
 }:Props){
  const [stable,setStable]=useState(emptyStableNeighbours);
- const [clock,setClock]=useState(Date.now());
+ const [localClock,setClock]=useState(Date.now());
+ const clock=clockNow??localClock;
  useEffect(()=>{
+  if(clockNow!==undefined)return;
   const timer=window.setInterval(()=>setClock(Date.now()),10000);
   return()=>window.clearInterval(timer);
- },[]);
+ },[clockNow!==undefined]);
  const colours=useRef(new Map<string,OrderColour>());
  const incoming=data?.rows??[];
  useEffect(()=>{
@@ -116,8 +118,9 @@ export default function StopNeighbours({
  return <div className="sn-panel" aria-label="Okolní spoje na stejné nástupní hraně">
   {timeline.length>0&&<div className="sn-rows" ref={rowsRef}>{timeline.map(x=>x.node)}</div>}
   <div className="sn-fixed-status" role="status" title={error||notice.detail}>
-   <span>{loading?(timeline.length?'Aktualizuji…':'Načítám…'):error?'Výpadek · '+notice.text:notice.text}</span>
+   <span>{loading?(timeline.length?'Aktualizuji…':'Načítám…'):error?'Výpadek · '+notice.text:notice.text}{error&&<small className="sn-status-detail">{error}</small>}</span>
    <span title="Stáří posledního dokončeného načtení">{updatedAt>0?Math.max(0,Math.floor((clock-updatedAt)/1000))+' s':'—'}</span>
   </div>
+  <details className="sn-legend"><summary>Vysvětlivky</summary><small>LIVE: čerstvé měření · POSL.: poslední známé měření · JŘ: plánovaný čas. Šipky ukazují pořadí podle JŘ; čas vpravo je rozdíl vůči vlastnímu spoji.</small></details>
  </div>;
 }
