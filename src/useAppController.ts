@@ -58,7 +58,9 @@ export function useAppController(){
  const [neighbourSettings,setNeighbourSettings]=useState<NeighbourSettings>(()=>{
   try{
    const json=JSON.parse(stored('casovac:neighbour-settings:v1')) as Partial<NeighbourSettings>;
-   return {...DEFAULT_NEIGHBOUR_SETTINGS,...json};
+   return {...DEFAULT_NEIGHBOUR_SETTINGS,enabled:typeof json?.enabled==='boolean'?json.enabled:DEFAULT_NEIGHBOUR_SETTINGS.enabled,
+    mode:json?.mode==='off'||json?.mode==='all'||json?.mode==='important'?json.mode:DEFAULT_NEIGHBOUR_SETTINGS.mode,
+    colourOrder:typeof json?.colourOrder==='boolean'?json.colourOrder:DEFAULT_NEIGHBOUR_SETTINGS.colourOrder};
   }catch{return DEFAULT_NEIGHBOUR_SETTINGS;}
  });
  const [neighbourIndex,setNeighbourIndex]=useState<number|null>(null);

@@ -252,42 +252,11 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
      <option value="important">Významné zastávky – nové setkání</option>
      <option value="all">Všechny sdílené zastávky</option>
     </select>
-    <label htmlFor="neighbourWindow">Časové okno</label>
-    <select id="neighbourWindow" value={neighbourSettings.window}
-     onChange={e=>updateNeighbourSettings({window:e.target.value as typeof neighbourSettings.window})}>
-     <option value="auto">Automatické podle vzdálenosti</option>
-     <option value="manual">Vlastní</option>
-    </select>
-    {neighbourSettings.window==='manual'&&<div className="neighbourSettingsGrid">
-     <label>Před příjezdem (min)
-      <input type="number" min="0" max="20" step="1" value={neighbourSettings.beforeMinutes}
-       onChange={e=>updateNeighbourSettings({beforeMinutes:Math.max(0,Math.min(20,Number(e.target.value)||0))})}/>
-     </label>
-     <label>Po příjezdu (min)
-      <input type="number" min="0" max="20" step="1" value={neighbourSettings.afterMinutes}
-       onChange={e=>updateNeighbourSettings({afterMinutes:Math.max(0,Math.min(20,Number(e.target.value)||0))})}/>
-     </label>
-    </div>}
     <div className="settingsSectionHeading">Vyhodnocení pořadí dle aktuální odchylky</div>
     <label className="rememberOption"><input type="checkbox" checked={neighbourSettings.colourOrder}
      onChange={e=>updateNeighbourSettings({colourOrder:e.target.checked})}/>
      <span>Barevně hodnotit pravděpodobné pořadí</span></label>
-    <label htmlFor="neighbourTolerance">Tolerance blízkých příjezdů (sekundy)</label>
-    <input id="neighbourTolerance" type="number" min="0" max="120" step="5"
-     value={neighbourSettings.orderToleranceSeconds}
-     onChange={e=>updateNeighbourSettings({orderToleranceSeconds:
-      Math.max(0,Math.min(120,Number(e.target.value)||0))})}/>
-    <label htmlFor="neighbourHysteresis">Hysterze změny barvy (sekundy)</label>
-    <input id="neighbourHysteresis" type="number" min="0" max="30" step="5"
-     value={neighbourSettings.orderHysteresisSeconds}
-     onChange={e=>updateNeighbourSettings({orderHysteresisSeconds:
-      Math.max(0,Math.min(30,Number(e.target.value)||0))})}/>
-    <label htmlFor="neighbourLookahead">Ruční zobrazení: kolik zastávek dopředu</label>
-    <input id="neighbourLookahead" type="number" min="1" max="10" step="1"
-     value={neighbourSettings.lookahead} onChange={e=>updateNeighbourSettings({
-      lookahead:Math.max(1,Math.min(10,Number(e.target.value)||1))
-     })}/>
-    <p className="hint">Spoje se filtrují podle očekávaného příjezdu, ale řadí výhradně podle JŘ. Používá se přesné ID nástupní hrany. Aktualizace nevyžaduje restart sledování.</p>
+    <p className="hint">Okolní spoje v rozmezí ±2 minut od očekávaného příjezdu, na stejné nástupní hraně. Řazení podle očekávaného času průjezdu.</p>
     <div className="settingsSectionHeading">Pokročilé</div>
     <label className="rememberOption"><input type="checkbox" checked={debugEnabled} onChange={e=>setDebugEnabled(e.target.checked)}/><span>Debug režim</span></label>
     <p className="hint">Zobrazí Diagnostiku a RAWDEBUG v menu. Evidence API probíhá nezávisle na tomto nastavení.</p>

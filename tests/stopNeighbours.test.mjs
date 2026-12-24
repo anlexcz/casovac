@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateStopNeighbours,relevantWindows,DEFAULT_NEIGHBOUR_SETTINGS} from '../src/stopNeighbours.ts';
+import {calculateStopNeighbours,relevantWindows,formatNeighbourDelay,DEFAULT_NEIGHBOUR_SETTINGS} from '../src/stopNeighbours.ts';
 const now=Date.parse('2026-11-07T07:05:00+01:00');
 const st=(id,clock)=>({id,name:id,sequence:1,arrival:clock,departure:clock,lat:null,lon:null});
 const own=[st('A','07:58:00'),st('B','08:03:00'),st('C','08:07:00')];
@@ -39,20 +39,18 @@ test('joining or splitting route marks an important platform',()=>{
  const sameStops=[st('A','08:00:00'),st('B','08:02:00'),st('C','08:08:00')];
  assert.equal(run([before],{candidateStops:new Map([['before',sameStops]])}).significant,false);
 });
-test('a very late planned predecessor remains displayed and before us',()=>{
+test('legacy custom window cannot include a peer outside 120 seconds',()=>{
  const late=feature('before','3',12,9154,'B',600);
- const r=run([late],{settings:{...DEFAULT_NEIGHBOUR_SETTINGS,enabled:true,window:'manual',beforeMinutes:2,afterMinutes:5}});
- assert.equal(r.rows[0].relative,'before');
- assert.equal(r.rows[0].predictedDifference,240);
+ assert.equal(run([late],{settings:{...DEFAULT_NEIGHBOUR_SETTINGS,window:'manual',beforeMinutes:20,afterMinutes:20}}).rows.length,0);
 });
-test('window follows expected arrival and is adjustable',()=>{
- const moderatelyLate=feature('before','3',12,9154,'B',540);
- const narrow=run([moderatelyLate],{settings:{...DEFAULT_NEIGHBOUR_SETTINGS,enabled:true,window:'manual',beforeMinutes:1,afterMinutes:1}});
- assert.equal(narrow.rows.length,0);
- const wide=run([moderatelyLate],{settings:{...DEFAULT_NEIGHBOUR_SETTINGS,enabled:true,window:'manual',beforeMinutes:4,afterMinutes:4}});
- assert.equal(wide.rows.length,1);
- assert.deepEqual(relevantWindows(DEFAULT_NEIGHBOUR_SETTINGS,0),{before:120,after:120});
+test('fixed expected arrival window includes both boundaries',()=>{
+ for(const delay of [240,480])assert.equal(run([feature('before','3',12,9154,'B',delay)]).rows.length,1);
+ for(const delay of [239,481])assert.equal(run([feature('before','3',12,9154,'B',delay)]).rows.length,0);
  assert.deepEqual(relevantWindows(DEFAULT_NEIGHBOUR_SETTINGS,5),{before:120,after:120});
+});
+test('relative time uses unpadded minutes',()=>{
+ assert.equal(formatNeighbourDelay(-80),'−1:20');
+ assert.equal(formatNeighbourDelay(5),'+0:05');
 });
 test('vehicle that already passed the platform must be excluded',()=>{
  const passed=feature('before','3',12,9154,'Y',100);

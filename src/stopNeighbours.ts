@@ -9,7 +9,7 @@ export type NeighbourSettings={
  colourOrder:boolean;orderToleranceSeconds:number;orderHysteresisSeconds:number;
 };
 export const DEFAULT_NEIGHBOUR_SETTINGS:NeighbourSettings={
- enabled:false,mode:'important',window:'auto',beforeMinutes:3,afterMinutes:4,lookahead:4,autoOpenSeconds:90,manualCloseSeconds:60,
+ enabled:false,mode:'important',window:'auto',beforeMinutes:2,afterMinutes:2,lookahead:4,autoOpenSeconds:90,manualCloseSeconds:60,
  colourOrder:true,orderToleranceSeconds:30,orderHysteresisSeconds:10
 };
 export type NeighbourRow={
@@ -35,10 +35,7 @@ const delay=(f:Feature):number|null=>{
  return null;
 };
 export function relevantWindows(settings:NeighbourSettings,distance:number):{before:number;after:number}{
- if(settings.window==='manual')return {
-  before:Math.max(0,Math.min(20,settings.beforeMinutes))*60,
-  after:Math.max(0,Math.min(20,settings.afterMinutes))*60
- };
+ void settings;
  // The broad search is upstream; the displayed conflict window is symmetric.
  void distance;
  return {before:120,after:120};
@@ -98,5 +95,5 @@ export function calculateStopNeighbours(args:{
 export function formatNeighbourDelay(value:number|null):string{
  if(value===null||!Number.isFinite(value))return '—';
  const abs=Math.abs(value);
- return (value<0?'−':'+')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(Math.floor(abs%60)).padStart(2,'0');
+ return (value<0?'−':'+')+String(Math.floor(abs/60))+':'+String(Math.floor(abs%60)).padStart(2,'0');
 }
