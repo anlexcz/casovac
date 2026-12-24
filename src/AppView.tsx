@@ -19,6 +19,8 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
  const menuRef=useRef<HTMLDivElement>(null);
  const menuButtonRef=useRef<HTMLButtonElement>(null);
  const settingsRef=useRef<HTMLDivElement>(null);
+ const chooserRef=useRef<HTMLElement>(null);
+ useEffect(()=>{if(!editing||settings)return;const previous=document.activeElement;const root=chooserRef.current;const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();setEditing(false);return;}if(e.key!=='Tab')return;const nodes=Array.from(root?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')??[]);if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&(document.activeElement===first||!root?.contains(document.activeElement))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||!root?.contains(document.activeElement))){e.preventDefault();first.focus();}};window.addEventListener('keydown',key);return()=>{window.removeEventListener('keydown',key);if(previous instanceof HTMLElement&&previous.isConnected&&!root?.contains(previous))previous.focus();else menuButtonRef.current?.focus();};},[editing,settings,setEditing]);
  useEffect(()=>{if(!settings){setTokenVisible(false);return;}const previous=document.activeElement;settingsRef.current?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();setTokenVisible(false);setSettings(false);return;}if(e.key!=='Tab')return;const nodes=Array.from(settingsRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')??[]);if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&(document.activeElement===first||document.activeElement===settingsRef.current)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}};window.addEventListener('keydown',key);return()=>{window.removeEventListener('keydown',key);if(previous instanceof HTMLElement&&previous.isConnected)previous.focus();else menuButtonRef.current?.focus();};},[settings,setSettings,setTokenVisible]);
  useEffect(()=>{if(!menuOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenuOpen(false);menuButtonRef.current?.focus();}};const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!menuRef.current?.contains(e.target))setMenuOpen(false);};window.addEventListener('keydown',close);window.addEventListener('pointerdown',outside);return()=>{window.removeEventListener('keydown',close);window.removeEventListener('pointerdown',outside);};},[menuOpen]);
  const refreshAge=lastFetch===null?null:Math.max(0,now-lastFetch);
@@ -122,7 +124,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
   {editing&&<div className="overlay chooserOverlay"
    style={chooserViewport?{height:chooserViewport.height,top:chooserViewport.top}:undefined}
    onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}>
-   <section className="modal chooserModal" role="dialog" aria-modal="true" aria-label="Vybrat sledovaný spoj">
+   <section ref={chooserRef} className="modal chooserModal" role="dialog" aria-modal="true" aria-label="Vybrat sledovaný spoj">
     <div className="row chooserHeading"><div><h2>Vybrat spoj</h2></div><button className="iconButton" onClick={()=>setEditing(false)} aria-label="Zavřít">✕</button></div>
     <input id="orderInput" autoFocus aria-label="Linka, pořadí nebo evidenční číslo" placeholder="Např. 7, 91/71 nebo #8266" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){
       if(lookupConfirmed&&lookupReady&&!searchingAcrossRoutes&&results.length===1&&!results[0].ambiguous)start(results[0].line+'/'+results[0].order);
@@ -190,7 +192,7 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
     </div>
     <p className="trackingDetail">{dataState.detail}</p></div>
     {highlightedStop&&displayedIndex!==null?
-     <StopBoard stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
+     <StopBoard neighboursEnabled={neighbourSettings.enabled} stops={trip.stops} index={displayedIndex} tripId={tripId} remaining={highlightedRemaining} connectionMarkers={{}}
       terminalWaiting={terminalWaiting} expanded={expanded} onExpand={()=>setExpanded(v=>!v)}
       neighbourIndex={sheetOpen?sheetIndex:null} neighbourContent={sheetOpen?<StopNeighbourSheet open={sheetOpen}
    stopKey={sheetKey} name={sheetStop?.name??''} platformCode={stopNeighbours.gate.selectedPlatformCode||sheetStop?.platformCode||''}
