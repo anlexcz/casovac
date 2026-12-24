@@ -1,5 +1,5 @@
 import './settingsDisplay.css';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import StopNeighbourSheet from './StopNeighbourSheet';
 import Diagnostics from './Diagnostics';
 import StopBoard from './StopBoard';
@@ -16,7 +16,9 @@ type Props=ReturnType<typeof useAppController>;
 export default function AppView({trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex,autoNeighbourReady,autoTargetIndex,autoPhysicalStopMap,autoTransfer,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures,peerSideFeatures,peerTripIds,peerPositionLoading,peerPhases,peerReasons,peerLastKnown,peerDutyIds,ownHeadwayDutyId,planDate,now,peerPositionStatus,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,terminalWaiting,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder}:Props){
  const [dismissedStop,setDismissedStop]=useState('');
  const [menuOpen,setMenuOpen]=useState(false);
- useEffect(()=>{if(!menuOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenuOpen(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[menuOpen]);
+ const menuRef=useRef<HTMLDivElement>(null);
+ const menuButtonRef=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{if(!menuOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMenuOpen(false);menuButtonRef.current?.focus();}};const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!menuRef.current?.contains(e.target))setMenuOpen(false);};window.addEventListener('keydown',close);window.addEventListener('pointerdown',outside);return()=>{window.removeEventListener('keydown',close);window.removeEventListener('pointerdown',outside);};},[menuOpen]);
  const refreshAge=lastFetch===null?null:Math.max(0,now-lastFetch);
  const refreshPercent=refreshAge===null?4:Math.max(4,Math.min(100,refreshAge/OWN_VEHICLE_POLL_MS*100));
  const refreshState=error||refreshAge!==null&&refreshAge>OWN_VEHICLE_RETAIN_MS?'error':
@@ -98,13 +100,13 @@ export default function AppView({trackedService,coreTracking,neighbourSettings,u
    <div className="headActions">
     <button className="headButton" type="button" onClick={()=>{resetLookup();setQuery(active?.[0]??'');setEditing(true);setError('');}} aria-label="Vybrat sledovaný spoj" title="Vybrat sledovaný spoj"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m15 5 4 4M4 20l4.8-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L4 20Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
     <button className={'headButton '+(gpsWanted&&!gpsError&&gpsAge!==null&&gpsAge<=20?'gpsActive':'')} onClick={toggleGPS} aria-pressed={gpsWanted} aria-label={gpsWanted?'Vypnout GPS':'Zapnout GPS'} title={gpsError||pos.status}>⌖ <span>GPS</span></button>
-    <div className="overflowWrap">
-     <button className="headButton overflowButton" aria-label="Menu" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}>⋮</button>
-     {menuOpen&&<div className="overflowMenu">
-      <button onClick={()=>{setMenuOpen(false);setSettings(true);}}>Nastavení</button>
-      {debugEnabled&&<><button onClick={()=>{setMenuOpen(false);setDiagnostics(true);}}>Diagnostika</button>
-      <a href={import.meta.env.BASE_URL+'rawdebug/'}>RAWDEBUG</a></>}
-     </div>}
+    <div className="overflowWrap" ref={menuRef}>
+     <button ref={menuButtonRef} className="headButton overflowButton" type="button" aria-label="Hlavní menu" aria-expanded={menuOpen} aria-controls={menuOpen?'mainOverflowMenu':undefined} onClick={()=>setMenuOpen(v=>!v)}>⋮</button>
+     {menuOpen&&<nav id="mainOverflowMenu" className="overflowMenu settingsOverflow" aria-label="Hlavní menu">
+      <button type="button" onClick={()=>{setMenuOpen(false);setSettings(true);}}><strong>Nastavení</strong><small>Vzhled, sledování a data</small></button>
+      {debugEnabled&&<><div className="overflowSectionLabel">Technické nástroje</div><button type="button" onClick={()=>{setMenuOpen(false);setDiagnostics(true);}}><strong>Diagnostika</strong><small>Stav systému a statistiky API</small></button>
+      <a href={import.meta.env.BASE_URL+'rawdebug/'} onClick={()=>setMenuOpen(false)}><strong>RAWDEBUG</strong><small>Surová provozní data</small></a></>}
+     </nav>}
     </div>
    </div>
    {active&&<div className={'refreshTrack refreshTrack-'+refreshState}
