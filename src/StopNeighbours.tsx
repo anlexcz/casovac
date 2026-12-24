@@ -32,11 +32,11 @@ export default function StopNeighbours({
  useEffect(()=>{
   // New API batches update existing rows by tripId. Already verified trips
   // stay visible, including when they pass the platform or cease reporting.
-  setStable(old=>reconcileNeighbours(old,incoming,updatedAt,!loading,Date.now()));
- },[data,updatedAt,loading]);
+  setStable(old=>reconcileNeighbours(old,incoming,updatedAt,!!data&&!loading&&!error&&!liveIncomplete,Date.now()));
+ },[data,updatedAt,loading,error,liveIncomplete]);
  useEffect(()=>{
   if(!data?.ownSchedule)return;
-  if(data.ownDelay!==null&&data.ownObservedAt!=null)lastOwn.current={data,lastLiveAt:data.ownObservedAt};
+  if(data.ownDelay!==null&&data.ownObservedAt!=null&&(lastOwn.current?.data.ownSchedule!==data.ownSchedule||data.ownObservedAt>=(lastOwn.current?.lastLiveAt??0)))lastOwn.current={data,lastLiveAt:data.ownObservedAt};
   else if(lastOwn.current?.data.ownSchedule!==data.ownSchedule)lastOwn.current={data,lastLiveAt:null};
  },[data]);
  const ownData=data?.ownSchedule?data:lastOwn.current?.data??null;
