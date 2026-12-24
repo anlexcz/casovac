@@ -21,7 +21,6 @@ export default function StopNeighbours({
  colourOrder,tolerance,hysteresis
 }:Props){
  const [stable,setStable]=useState(emptyStableNeighbours);
- const lastOwn=useRef<{data:NeighbourResult;lastLiveAt:number|null}|null>(null);
  const [clock,setClock]=useState(Date.now());
  useEffect(()=>{
   const timer=window.setInterval(()=>setClock(Date.now()),10000);
@@ -34,18 +33,11 @@ export default function StopNeighbours({
   // stay visible, including when they pass the platform or cease reporting.
   setStable(old=>reconcileNeighbours(old,incoming,updatedAt,!!data&&!loading&&!error&&!liveIncomplete,Date.now()));
  },[data,updatedAt,loading,error,liveIncomplete]);
- useEffect(()=>{
-  if(!data?.ownSchedule)return;
-  if(data.ownDelay!==null&&data.ownObservedAt!=null&&(lastOwn.current?.data.ownSchedule!==data.ownSchedule||data.ownObservedAt>=(lastOwn.current?.lastLiveAt??0)))lastOwn.current={data,lastLiveAt:data.ownObservedAt};
-  else if(lastOwn.current?.data.ownSchedule!==data.ownSchedule)lastOwn.current={data,lastLiveAt:null};
- },[data]);
- const ownData=data?.ownSchedule?data:lastOwn.current?.data??null;
+ const ownData=data;
  const ownSchedule=ownData?.ownSchedule??'';
  const ownSeconds=scheduledSeconds(ownSchedule);
- const ownCache=lastOwn.current;
- const ownMeasurement=data?.ownDelay!=null&&data.ownObservedAt!=null?{data,lastLiveAt:data.ownObservedAt}:ownCache;
- const ownQuality=observationQuality(ownMeasurement?.lastLiveAt??null,clock);
- const ownDelay=ownMeasurement?.data.ownSchedule===ownSchedule&&(ownQuality==='fresh'||ownQuality==='last-known')?ownMeasurement.data.ownDelay:null;
+ const ownQuality=observationQuality(data?.ownObservedAt??null,clock);
+ const ownDelay=(ownQuality==='fresh'||ownQuality==='last-known')?data?.ownDelay??null:null;
  const quality=(entry:(typeof stable.entries)[number])=>observationQuality(entry.lastLiveAt,clock);
  const usable=(entry:(typeof stable.entries)[number])=>quality(entry)==='fresh'||quality(entry)==='last-known';
  const source=(q:string)=><span title={q==='fresh'?'Čerstvá živá data':q==='last-known'?'Poslední známá data':'Podle jízdního řádu'} className={'sn-plan-tag sn-source-'+q}>{q==='fresh'?'LIVE':q==='last-known'?'POSL.':'JŘ'}</span>;

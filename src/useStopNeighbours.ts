@@ -1,4 +1,4 @@
-import {freshFeature,observationTimestamp} from './telemetry.ts';
+import {freshFeature,observationTimestamp,observationQuality} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {Feature} from './featureUtils.ts';
 import {path,selectedTripId,routeOf} from './featureUtils.ts';
@@ -20,9 +20,9 @@ import type {DepartureBoard} from './stopNeighbourBoard.ts';
 import {departureBoardNameUrl,resolveOwnPlatform} from './resolveNeighbourPlatform.ts';
 import {recordNeighbourDiagnostic,summarizeNeighbourBoardResponse,summarizeNeighbourBoardCounts,summarizeTripStopSchema} from './neighbourDiagnostics.ts';
 
-type BoardState={key:string;board:DepartureBoard|null;at:number;error:string;loading:boolean};
-type FeatureState={key:string;features:Feature[];complete:boolean;failed:boolean};
-type DetailState={key:string;stops:Map<string,Stop[]>;complete:boolean;failed?:boolean};
+type BoardState={cycle?:number;key:string;board:DepartureBoard|null;at:number;error:string;loading:boolean};
+type FeatureState={cycle?:number;board?:DepartureBoard;key:string;features:Feature[];complete:boolean;failed:boolean};
+type DetailState={cycle?:number;board?:DepartureBoard;key:string;stops:Map<string,Stop[]>;complete:boolean;failed?:boolean};
 const EMPTY:BoardState={key:'',board:null,at:0,error:'',loading:false};
 const boardCache=new Map<string,{board:DepartureBoard;at:number}>();
 const tripCache=new Map<string,Stop[]>();
@@ -193,7 +193,7 @@ export function useStopNeighbours(args:{
  const manualCycle=useRef(-1);
  const busy=useRef(false);
  const lastRefresh=useRef(0);
- const [completedAt,setCompletedAt]=useState<{key:string;at:number}>({key:'',at:0});
+ const [completedAt,setCompletedAt]=useState<{key:string;at:number;cycle?:number;boardAt?:number}>({key:'',at:0});
  const [detailPending,setDetailPending]=useState(false);
  const [transitionPending,setTransitionPending]=useState(false);
  const eta=stop?countdownSeconds(stop.arrival||stop.departure,now,date):null;
@@ -302,7 +302,7 @@ export function useStopNeighbours(args:{
    if(!Array.isArray(body?.departures))throw Error('Zdroj odjezdů nevrátil očekávané pole departures.');
    boardCache.set(boardId(date||'online:'+liveDate,selectedStopId,stop?.arrival||stop?.departure||''),{board:body,at});
    if(boardCache.size>70)boardCache.delete(boardCache.keys().next().value!);
-   setBoardState({key,board:body,at,error:'',loading:false});
+   setBoardState({key,cycle:refreshCycle,board:body,at,error:'',loading:false});
   }).catch(e=>{
    const at=Date.now();
    const message=e instanceof Error?e.message:String(e);
@@ -380,8 +380,8 @@ export function useStopNeighbours(args:{
  const liveIncomplete=!token||allRouteCount>routes.length||(live.key===key&&live.failed)||(detail.key===key&&!!detail.failed);
  useEffect(()=>{
   if(!enabled||!readyBoard){setLivePending(false);return;}
-  if(!token){setLivePending(false);setLive({key,features:[],complete:true,failed:true});return;}
-  if(!routes.length){setLivePending(false);setLive({key,features:knownFeatures,complete:true,failed:false});return;}
+  if(!token){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:[],complete:true,failed:true});return;}
+  if(!routes.length){setLivePending(false);setLive({key,cycle:refreshCycle,board:readyBoard,features:knownFeatures,complete:true,failed:false});return;}
   let active=true;const controller=new AbortController();
   const ownLine=ownFeature?routeOf(ownFeature):'';
   const initial=new Map(knownFeatures.map(f=>[featureKey(f),f]));
@@ -399,7 +399,7 @@ export function useStopNeighbours(args:{
   }
   // Preserve a completed snapshot while a replacement is pending; old
   // observations are individually rejected as LIVE by origin_timestamp.
-  setLive(old=>({key,features:[...initial.values()],
+  setLive(old=>({key,cycle:toFetch.length?undefined:refreshCycle,board:readyBoard,features:[...initial.values()],
    complete:!toFetch.length||(old.key===key&&old.complete),failed:false}));
   setLivePending(!!toFetch.length);
   if(!toFetch.length)return;
@@ -445,18 +445,18 @@ export function useStopNeighbours(args:{
      if(id&&id!=='—')initial.set(featureKey(feature),feature);
     }
    }
-   if(active){setLive({key,features:[...initial.values()],complete:true,failed});setLivePending(false);}
+   if(active){setLive({key,cycle:refreshCycle,board:readyBoard,features:[...initial.values()],complete:true,failed});setLivePending(false);}
   })();
   return()=>{active=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[enabled,token,key,routeKey,refreshCycle,!!readyBoard]);
+ },[enabled,token,key,routeKey,refreshCycle,readyBoard]);
 
  // Do not publish partial route enrichment: calculate from one completed
  // snapshot and prepare exact-trip geometry for both nearby scheduled rows
  // and delayed LIVE candidates.
  useEffect(()=>{
   if(!enabled||!readyBoard||!effectiveStop||index===null||
-   live.key!==key||!live.complete){setDetailPending(false);return;}
+   live.key!==key||!live.complete||live.cycle!==refreshCycle||live.board!==readyBoard){setDetailPending(false);return;}
   let alive=true;const controller=new AbortController();
   const ownSeconds=gtfsSeconds(effectiveStop.arrival||effectiveStop.departure||'')??0;
   const liveIds=new Set(live.features.map(selectedTripId));
@@ -488,11 +488,11 @@ export function useStopNeighbours(args:{
     batch.forEach((candidate,i)=>{if(values[i].length)found.set(candidate.key,values[i]);else failed=true;});
    }
    if(alive){setDetail(old=>({key,stops:new Map([
-    ...(old.key===key?[...old.stops]:[]),...found]),complete:true,failed}));setDetailPending(false);}
+    ...(old.key===key?[...old.stops]:[]),...found]),cycle:refreshCycle,board:readyBoard,complete:true,failed}));setDetailPending(false);}
   })();
   return()=>{alive=false;controller.abort();};
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[enabled,token,key,readyBoard,date,live.key,live.complete,live.features]);
+ },[enabled,token,key,readyBoard,date,live.key,live.complete,live.features,live.cycle,live.board,refreshCycle]);
 
  // Same timestamped vehicle observations are shared with the planned
  // headway panel. A later empty route response cannot erase per-trip history.
@@ -506,15 +506,22 @@ export function useStopNeighbours(args:{
   }
  },[enabled,readyBoard,detail,knownFeatures,live,key]);
  const ownDelayRaw=path(ownFeature,'properties.last_position.delay.actual');
- const ownDelay=typeof ownDelayRaw==='number'&&Number.isFinite(ownDelayRaw)&&
-  freshFeature(ownFeature,now)?
-  ownDelayRaw:null;
- const complete=!!readyBoard&&live.key===key&&live.complete&&
-  detail.key===key&&detail.complete&&transition.key===transitionKey&&transition.ready;
+ const ownAt=observationTimestamp(ownFeature);
+ const ownScope=date+'|'+ownTripId;
+ const ownMemory=useRef<{scope:string;at:number;delay:number}|null>(null);
+ const ownQuality=observationQuality(ownAt,now);
+ if(ownMemory.current?.scope!==ownScope)ownMemory.current=null;
+ if(ownAt!==null&&(ownQuality==='fresh'||ownQuality==='last-known')&&typeof ownDelayRaw==='number'&&Number.isFinite(ownDelayRaw)&&Math.abs(ownDelayRaw)<=7200&&ownAt>=(ownMemory.current?.at??0))ownMemory.current={scope:ownScope,at:ownAt,delay:ownDelayRaw};
+ const retained=ownMemory.current;
+ const retainedQuality=observationQuality(retained?.at??null,now);
+ const ownDelay=retained&&(retainedQuality==='fresh'||retainedQuality==='last-known')?retained.delay:null;
+ const ownObservedAt=ownDelay!==null?retained!.at:null;
+ const complete=!!readyBoard&&boardState.key===key&&boardState.cycle===refreshCycle&&live.key===key&&live.complete&&live.cycle===refreshCycle&&live.board===readyBoard&&
+  detail.key===key&&detail.complete&&detail.cycle===refreshCycle&&detail.board===readyBoard&&transition.key===transitionKey&&transition.ready;
  const result=useMemo(()=>{
   if(!enabled||!effectiveStop||!selectedStopId||index===null||!readyBoard)return null;
   return parseNeighbourBoard({
-   board:readyBoard,stop:effectiveStop,ownTripId,ownStops:stops,ownIndex:index,ownDelay,ownObservedAt:observationTimestamp(ownFeature),
+   board:readyBoard,stop:effectiveStop,ownTripId,ownStops:stops,ownIndex:index,ownDelay,ownObservedAt,
    settings,distance:currentIndex===null?0:Math.max(0,index-currentIndex),
    features:(()=>{
     const snapshots=live.key===key?[...knownFeatures,...live.features]:knownFeatures;
@@ -527,7 +534,7 @@ export function useStopNeighbours(args:{
    candidateStops:detail.key===key?detail.stops:undefined,
    continuations:transition.key===transitionKey?transition.data:undefined,now,serviceDate:date
   });
- },[enabled,effectiveStop,index,selectedStopId,readyBoard,ownTripId,stops,ownDelay,ownFeature,settings,currentIndex,
+ },[enabled,effectiveStop,index,selectedStopId,readyBoard,ownTripId,stops,ownDelay,ownObservedAt,ownFeature,settings,currentIndex,
   live,knownFeatures,detail,transition,transitionKey,key,now,complete]);
  useEffect(()=>{
   if(!result||!readyBoard||!selectedStopId)return;
@@ -575,7 +582,7 @@ export function useStopNeighbours(args:{
  const refreshing=enabled&&(!!activeState?.loading||livePending||detailPending||transitionPending);
  const incomplete=!!readyBoard&&!complete;
  useEffect(()=>{
-  if(enabled&&complete&&!refreshing&&!activeState?.error&&!liveIncomplete)setCompletedAt({key,at:Date.now()});
+  if(enabled&&complete&&!refreshing&&!activeState?.error&&!liveIncomplete)setCompletedAt(old=>old.key===key&&old.cycle===refreshCycle&&old.boardAt===activeState?.at?old:{key,cycle:refreshCycle,boardAt:activeState?.at,at:Date.now()});
  },[enabled,key,complete,refreshing,activeState?.at,activeState?.error,liveIncomplete,refreshCycle]);
  busy.current=refreshing;
  return {result,gate,probeDepartureBoard,complete,liveIncomplete:liveIncomplete||incomplete,refresh:()=>requestRefresh(true),
