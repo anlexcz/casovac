@@ -16,7 +16,7 @@ export default function StopNeighbourSheet({
  useEffect(()=>{
   if(!open)return;
   setAgeNow(Date.now());
-  const id=window.setInterval(()=>setAgeNow(Date.now()),5000);
+  const id=window.setInterval(()=>setAgeNow(Date.now()),1000);
   return()=>window.clearInterval(id);
  },[open]);
  const age=updatedAt>0?Math.max(0,Math.floor((ageNow-updatedAt)/1000)):null;
