@@ -290,15 +290,10 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <p className="hint">{remoteProgress.reason}</p>
  </details>
  </section>
- <div className="panel"><div className="row"><h2>Živá data {active?.join('/')??'—'}</h2><span className={'status '+(age!==null&&age<50?'good':'')}>{age===null?'Bez dat':age<50?'Online':'Zastaralá data'}</span></div>
+ <div className="panel"><details><summary>Živá data vozidla</summary><div className="row"><h2>Živá data {active?.join('/')??'—'}</h2><span className={'status '+(age!==null&&age<50?'good':'')}>{age===null?'Bez dat':age<50?'Online':'Zastaralá data'}</span></div>
  <p className="hint">Aktualizace: {lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ'):'—'} · stáří {age??'—'} s · obnova 20 s</p>
  <p>Na lince nalezeno {features.length} vozidel. Shody pořadí: {matchingCount}.</p>
  {error&&<p className="warn">{error}</p>}
- <label htmlFor="debugTrip">RUČNÍ VÝBĚR TRIPU</label>
- <select id="debugTrip" value={selectedTrip} onChange={e=>setSelectedTrip(e.target.value)}>
- <option value="">Automaticky dle pořadí</option>
- {features.map((f,i)=>{const id=value(path(f,'properties.trip.gtfs.trip_id')??path(f,'properties.trip.trip_id'));return <option key={i} value={id}>{value(path(f,'properties.trip.vehicle_registration_number'))} · {id} · pořadí {value(path(f,'properties.trip.sequence_id'))}</option>;})}
- </select>
  {chosen&&<div className="details">
  <div><small>TRIP ID</small><strong>{trip.tripId}</strong></div>
  <div><small>VOZIDLO</small><strong>{value(path(chosen,'properties.trip.vehicle_registration_number'))}</strong></div>
@@ -307,8 +302,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  <div><small>SEQUENCE ID</small><strong>{value(path(chosen,'properties.trip.sequence_id'))}</strong></div>
  <div><small>POLOHA GOLEMIO</small><strong>{JSON.stringify(chosen.geometry?.coordinates??null)}</strong></div>
  </div>}
- <details><summary>Surová data vozidla</summary><pre>{JSON.stringify(chosen??null,null,2)}</pre></details></div>
- <div className="panel"><div className="row"><h2>Jízdní řád tripu</h2><span className={'status '+(stops.length?'good':'')}>{trip.loading?'Načítám':stops.length+' zastávek'}</span></div>
+ <details><summary>Surová data vozidla</summary><pre>{JSON.stringify(chosen??null,null,2)}</pre></details></details></div>
+ <div className="panel"><details><summary>GTFS a detekce odjezdu</summary><div className="row"><h2>Jízdní řád tripu</h2><span className={'status '+(stops.length?'good':'')}>{trip.loading?'Načítám':stops.length+' zastávek'}</span></div>
  <p className="hint">Zdroj: {trip.source||'—'} · Trip: {trip.tripId}</p>
  {trip.error&&<p className="warn">{trip.error}</p>}
  <div className="details">
@@ -354,16 +349,11 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  {copyState&&<p className="hint" role="status">{copyState}</p>}
  <details><summary>Celý audit v textu</summary><pre>{report()}</pre></details>
  </section>
- <label htmlFor="debugStop">RUČNÍ KOREKCE ZASTÁVKY</label>
- <select id="debugStop" value={manual??''} onChange={e=>setManual(e.target.value===''?null:Number(e.target.value))}>
- <option value="">Automaticky GPS + Golemio</option>
- {stops.map((s,i)=><option key={i} value={i}>{s.sequence} · {s.name}</option>)}
- </select>
  <div className="stopList">{stops.map((stop,i)=><div className={'stopRow '+(position===i?'current':'')} key={i}>
  <span className="stopNum">{stop.sequence}</span><span className="stopName">{stop.name}<small>{stop.id}</small></span><span className="stopTime">{formatStopTime(stop.departure||stop.arrival)}</span>
  </div>)}</div>
- <details><summary>GTFS Lookup JSON</summary><pre>{JSON.stringify({tripId:trip.tripId,stopCount:stops.length,firstStops:stops.slice(0,3),tripFields:trip.raw&&typeof trip.raw==='object'?Object.keys(trip.raw):[],error:trip.error},null,2)}</pre></details></div>
- <div className="panel"><div className="row"><h2>GPS telefonu</h2><span className={'status '+(gpsWanted?'good':'')}>{gpsWanted?'Zapnuto':'Vypnuto'}</span></div>
+ <details><summary>GTFS Lookup JSON</summary><pre>{JSON.stringify({tripId:trip.tripId,stopCount:stops.length,firstStops:stops.slice(0,3),tripFields:trip.raw&&typeof trip.raw==='object'?Object.keys(trip.raw):[],error:trip.error},null,2)}</pre></details></details></div>
+ <div className="panel"><details><summary>GPS telefonu</summary><div className="row"><h2>GPS telefonu</h2><span className={'status '+(gpsWanted?'good':'')}>{gpsWanted?'Zapnuto':'Vypnuto'}</span></div>
  <button className="quiet" onClick={gpsWanted?stopGps:startGps}>{gpsWanted?'Vypnout GPS':'Zapnout GPS'}</button>
  {gpsError&&<p className="warn">{gpsError}</p>}
  <div className="details">
@@ -371,6 +361,18 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  <div><small>PŘESNOST</small><strong>{gps?'±'+Math.round(gps.accuracy)+' m':'—'}</strong></div>
  <div><small>RYCHLOST</small><strong>{gps?.speed===null||gps?.speed===undefined?'—':(gps.speed*3.6).toFixed(1)+' km/h'}</strong></div>
  <div><small>STÁŘÍ POLOHY</small><strong>{gpsAge??'—'} s</strong></div>
- </div></div>
+ </div></details></div>
+ <section className="panel"><details><summary>Ruční zásahy do sledování</summary><p className="warn">Pouze pro testování. Ruční výběr mění sledování; návrat na automatiku obnoví běžný režim.</p>
+  <label htmlFor="debugTrip">RUČNÍ VÝBĚR TRIPU</label>
+ <select id="debugTrip" value={selectedTrip} onChange={e=>setSelectedTrip(e.target.value)}>
+ <option value="">Automaticky dle pořadí</option>
+ {features.map((f,i)=>{const id=value(path(f,'properties.trip.gtfs.trip_id')??path(f,'properties.trip.trip_id'));return <option key={i} value={id}>{value(path(f,'properties.trip.vehicle_registration_number'))} · {id} · pořadí {value(path(f,'properties.trip.sequence_id'))}</option>;})}
+ </select>
+ <label htmlFor="debugStop">RUČNÍ KOREKCE ZASTÁVKY</label>
+ <select id="debugStop" value={manual??''} onChange={e=>setManual(e.target.value===''?null:Number(e.target.value))}>
+ <option value="">Automaticky GPS + Golemio</option>
+ {stops.map((s,i)=><option key={i} value={i}>{s.sequence} · {s.name}</option>)}
+ </select>
+<p className="hint">Aktuální korekce: {manual===null?'Automaticky':stops[manual]?.name??'Neplatný index'} · výběr tripu: {selectedTrip||'Automaticky'}</p><button type="button" className="quiet" onClick={()=>{setSelectedTrip('');setManual(null);}}>Obnovit automatické sledování</button></details></section>
  </section>;
 }
