@@ -40,7 +40,7 @@ export default function ApiDashboard(){
   {!report?<p role="status">Načítám místní historii…</p>:report.storage!=='persistent'?
    <p role="status" className="warn">Úložiště není plně dostupné. Část historie může chybět; neuložené údaje jsou pouze v paměti.</p>:null}
   <nav aria-label="Přehledy Golemio" className="apiActions">{(['overview','days','groups','events'] as const).map((id,i)=><button type="button" key={id} className="quiet" aria-pressed={page===id} onClick={()=>setPage(id)}>{['Přehled','Denní historie','Podle účelu','Požadavky'][i]}</button>)}</nav>
-  {page==='overview'&&<>
+  {report&&page==='overview'&&<>
   <h3>Dnes · místní spotřeba</h3>
   <div className="apiKpis"><div><small>Úspěšnost HTTP</small><strong>{percent(daily.successRate)}</strong></div><div><small>Využití cache / sloučení</small><strong>{percent(daily.reuseRate)}</strong></div><div><small>Události bez dalšího HTTP</small><strong>{fmt(daily.reused)}</strong></div><div><small>Všechny evidované události</small><strong>{fmt(daily.events)}</strong></div></div>
   <p className="hint">Úspěšnost = úspěšné / všechny HTTP pokusy. Využití cache a sloučení = jejich podíl mezi HTTP, cache a sloučenými událostmi; odmítnuté se do tohoto podílu nepočítají.</p>
@@ -65,18 +65,18 @@ export default function ApiDashboard(){
    {lastWeek.map(day=><div key={day.day} className="apiBarRow"><span>{day.day.slice(5)}</span><div className="apiBarTrack"><span style={{width:100*day.http/maxDay+'%'}}/></div><b>{fmt(day.http)}</b></div>)}
   </div>}
   </>}
-  {page==='days'&&<section aria-label="Denní historie"><h3>Denní souhrny · 90 dní</h3>
+  {report&&page==='days'&&<section aria-label="Denní historie"><h3>Denní souhrny · 90 dní</h3>
    <div className="apiTableWrap"><table><thead><tr><th>Den</th><th>HTTP</th><th>OK</th><th>Chyby</th><th>429</th><th>Cache</th><th>Slouč.</th><th>Ø ms</th></tr></thead><tbody>
     {report?.days.map(day=><tr key={day.day}><td>{day.day}</td><td>{fmt(day.http)}</td><td>{fmt(day.successes)}</td><td>{fmt(day.errors)}</td><td>{fmt(day.rateLimited)}</td><td>{fmt(day.cache)}</td><td>{fmt(day.coalesced)}</td><td>{fmt(day.timed?Math.round(day.totalMs/day.timed):null)}</td></tr>)}
    </tbody></table></div>
    {!report?.days.length&&<p className="hint">Zatím žádné záznamy.</p>}
   </section>}
-  {page==='groups'&&<section aria-label="Agregace"><h3>Agregace podle účelu a endpointu · 24 h</h3>
+  {report&&page==='groups'&&<section aria-label="Agregace"><h3>Agregace podle účelu a endpointu · 24 h</h3>
    <div className="apiTableWrap"><table><thead><tr><th>Účel / endpoint</th><th>HTTP</th><th>Chyby</th><th>Cache</th><th>Slouč.</th><th>P95 ms</th></tr></thead><tbody>
     {report?.summary.map(row=><tr key={row.scenario+'|'+row.source+'|'+row.endpoint}><td>{row.source}<small>{row.endpoint} · {row.scenario}</small></td><td>{fmt(row.http)}</td><td>{fmt(row.errors)}</td><td>{fmt(row.cache)}</td><td>{fmt(row.coalesced)}</td><td>{fmt(row.p95)}</td></tr>)}
    </tbody></table></div>
   </section>}
-  {page==='events'&&<section aria-label="Historie požadavků"><h3>Historie jednotlivých událostí · 24 h</h3>
+  {report&&page==='events'&&<section aria-label="Historie požadavků"><h3>Historie jednotlivých událostí · 24 h</h3>
    <div className="apiFilters">
     <label>Endpoint<select value={endpoint} onChange={e=>{setEndpoint(e.target.value);setLimit(50);}}><option value="all">Všechny</option>{endpointOptions.map(value=><option key={value}>{value}</option>)}</select></label>
     <label>Účel<select value={source} onChange={e=>{setSource(e.target.value);setLimit(50);}}><option value="all">Všechny</option>{sourceOptions.map(value=><option key={value}>{value}</option>)}</select></label>

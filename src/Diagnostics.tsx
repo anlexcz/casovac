@@ -291,8 +291,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <p className="hint">{remoteProgress.reason}</p>
  </details>
  </section>
- <div className="panel"><details><summary>Živá data vozidla</summary><div className="row"><h2>Živá data {active?.join('/')??'—'}</h2><span className={'status '+(age!==null&&age<50?'good':'')}>{age===null?'Bez dat':age<50?'Online':'Zastaralá data'}</span></div>
- <p className="hint">Aktualizace: {lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ'):'—'} · stáří {age??'—'} s · obnova 20 s</p>
+ <div className="panel"><details><summary>Živá data vozidla</summary><div className="row"><h2>Živá data {active?.join('/')??'—'}</h2><span className={'status '+(quality==='fresh'?'good':quality==='expired'?'bad':'')}>{qualityLabel}</span></div>
+ <p className="hint">Aktualizace: {lastFetch?new Date(lastFetch).toLocaleTimeString('cs-CZ'):'—'} · stáří {age??'—'} s</p>
  <p>Na lince nalezeno {features.length} vozidel. Shody pořadí: {matchingCount}.</p>
  {error&&<p className="warn">{error}</p>}
  {chosen&&<div className="details">
