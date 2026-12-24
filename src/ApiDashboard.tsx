@@ -8,7 +8,7 @@ const fmt=(n:number|null)=>n===null?'—':n.toLocaleString('cs-CZ');
 const time=(s:string)=>new Date(s).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const scenarioLabels=['Běžné použití','Spuštění sledování','15 minut sledování','Řetězená linka','Výběr spoje','Okolní odjezdy','Pozadí / návrat','Výpadek API','Jiný režim'];
 
-export default function ApiDashboard(){
+export default function ApiDashboard({cycleStats}:{cycleStats:{started:number;finished:number;failed:number;overruns:number;lastDurationMs:number;running:boolean}}){
  const [page,setPage]=useState<'overview'|'days'|'groups'|'events'>('overview');
  const [endpoint,setEndpoint]=useState('all');
  const [report,setReport]=useState<NetworkAuditReport|null>(null);
@@ -41,6 +41,14 @@ export default function ApiDashboard(){
    <p role="status" className="warn">Úložiště není plně dostupné. Část historie může chybět; neuložené údaje jsou pouze v paměti.</p>:null}
   <nav aria-label="Přehledy Golemio" className="apiActions">{(['overview','days','groups','events'] as const).map((id,i)=><button type="button" key={id} className="quiet" aria-pressed={page===id} onClick={()=>setPage(id)}>{['Přehled','Denní historie','Podle účelu','Požadavky'][i]}</button>)}</nav>
   {report&&page==='overview'&&<>
+  <h3>Aktualizační cykly · aktuální relace</h3>
+  <div className="apiMetricList">
+   <div className="apiMetricRow"><span>Zahájené / dokončené cykly</span><strong>{fmt(cycleStats.started)} / {fmt(cycleStats.finished)}</strong></div>
+   <div className="apiMetricRow"><span>Cyklus delší než 8 s</span><strong>{fmt(cycleStats.overruns)}</strong></div>
+   <div className="apiMetricRow"><span>Poslední délka cyklu</span><strong>{cycleStats.running?'Probíhá':fmt(cycleStats.lastDurationMs)+' ms'}</strong></div>
+   <div className="apiMetricRow"><span>Výjimky plánovače</span><strong>{fmt(cycleStats.failed)}</strong></div>
+  </div>
+  <p className="hint">Cykly nejsou HTTP požadavky. Délka zahrnuje vlastní vozidlo a odstupy, nikoli dokončení asynchronního panelu okolních spojů. Chyby HTTP jsou evidovány níže. Údaje cyklů jsou pouze v paměti aktuální relace.</p>
   <h3>Dnes · místní spotřeba</h3>
   <div className="apiHeadline">
    <div><small>HTTP pokusy</small><strong>{fmt(today.http)}</strong></div>
