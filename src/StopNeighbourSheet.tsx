@@ -22,16 +22,10 @@ export default function StopNeighbourSheet({
  const age=updatedAt>0?Math.max(0,Math.floor((ageNow-updatedAt)/1000)):null;
  const countdownRatio=remainingSeconds!==null&&countdownTotalSeconds>0?
   Math.max(0,Math.min(1,remainingSeconds/countdownTotalSeconds)):null;
- useEffect(()=>{
-  if(!open)return;
-  const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};
-  window.addEventListener('keydown',key);
-  return()=>window.removeEventListener('keydown',key);
- },[open,onClose]);
  return <div className={'sn-sheet-layer'+(open?' sn-sheet-open':'')}
   aria-hidden={!open}>
 
-  <section className="sn-sheet" role="region"
+  <section className="sn-sheet" role="region" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();onClose();}}}
    onPointerDown={onInteraction} onWheel={onInteraction} onTouchMove={onInteraction}
    aria-label={'Okolní spoje: '+name}>
    <header className="sn-sheet-header">
