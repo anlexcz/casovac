@@ -27,7 +27,7 @@ export function dutyPhase(args:{
    if(!next&&!live&&observed.endSeconds!==undefined&&clock>observed.endSeconds+30)return 'after-service';
    return 'terminal-wait';
   }
-  if(at&&at===observed.originStopId&&clock<=observed.startSeconds+30)return 'before-service';
+  if(at&&at===observed.originStopId)return 'before-service';
  }
  if(clock<first.startSeconds-30&&!live)return 'unknown';
  const lastEnd=last.endSeconds;
