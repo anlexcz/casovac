@@ -16,6 +16,9 @@ function fresh(feature:Feature,now:number):boolean{
  return freshFeature(feature,now)&&
   ['on_track','at_stop'].includes(stateOfFeature(feature));
 }
+function usableOwn(feature:Feature,now:number):boolean{
+ return ['fresh','last-known'].includes(observationQuality(observationTimestamp(feature),now))&&['on_track','at_stop'].includes(stateOfFeature(feature));
+}
 function delay(feature:Feature):number|null{
  for(const field of ['actual','last_stop_departure','last_stop_arrival']){
   const value=path(feature,'properties.last_position.delay.'+field);
@@ -31,7 +34,7 @@ export function estimatedPeerGap(args:{
 }):number|null{
  const {planned,side,selected,now}=args;
  if(!planned)return null;
- const own=selected&&['fresh','last-known'].includes(observationQuality(observationTimestamp(selected),now))&&['on_track','at_stop'].includes(stateOfFeature(selected))?delay(selected):null;
+ const own=selected&&usableOwn(selected,now)?delay(selected):null;
  return Math.max(0,Math.round(planned.scheduledGap+
   (own===null?0:side==='ahead'?own:-own)));
 }
@@ -43,7 +46,7 @@ export function resolvePlannedLiveHeadways(args:{
  tripIds?:{ahead:string;behind:string};sideFeatures?:Record<'ahead'|'behind',Feature|null>;
 }):PlannedLiveHeadways{
  const {planned,selected,features,now,tripIds,sideFeatures}=args;
- if(planned.status!=='ready'||!selected||!fresh(selected,now))return EMPTY;
+ if(planned.status!=='ready'||!selected||!usableOwn(selected,now))return EMPTY;
  const ownDelay=delay(selected);
  if(ownDelay===null)return EMPTY;
  const resolve=(peer:PlannedPeer|null,side:'ahead'|'behind'):PlannedLivePeer|null=>{
