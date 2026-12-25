@@ -12,6 +12,7 @@ import {freshTripPosition} from './plannedPeerPosition.ts';
 import {observationTimestamp} from './remoteTracking.ts';
 import {displayDutyPhase} from './trackedDuty.ts';
 import type {DutyPhase} from './trackedDuty.ts';
+import {headwayIndicator} from './headwayIndicator.ts';
 import {stableHeadway} from './stableHeadway.ts';
 import type {HeadwaySnapshot} from './stableHeadway.ts';
 import {headwaySnapshotKey,mayPromoteHeadwaySnapshot} from './headwaySnapshotIdentity.ts';
@@ -26,16 +27,14 @@ type Props={
  ownDutyId:string;peerDutyIds:Record<Side,string>;
  phases?:Record<Side,DutyPhase>;peerStatus?:Record<Side,string>;
 };
-function StateIcon({verified}:{verified:boolean}){
- return verified?
-  <svg className="headwayStatusIcon headwayStatusLive" viewBox="0 0 24 24" aria-label="Živě ověřeno" role="img">
-   <path d="M12 19v-3m-3.5 3.2a5 5 0 0 1 7 0M5.7 16a9 9 0 0 1 12.6 0M3 12.8a13 13 0 0 1 18 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-   <circle cx="12" cy="21" r="1.1" fill="currentColor"/>
-  </svg>:
-  <svg className="headwayStatusIcon headwayStatusPlan" viewBox="0 0 24 24" aria-label="Bez živého ověření" role="img">
-   <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2"/>
-   <path d="M5.7 18.3 18.3 5.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
-  </svg>;
+function StateIcon({observedAt,now,phase}:{observedAt:number|null;now:number;phase:DutyPhase}){
+ const quality=headwayIndicator(observedAt,now,phase);
+ const color=quality.quality==='fresh'?'#22c55e':quality.quality==='last-known'?'#eab308':'#9ca3af';
+ return <svg className="headwayStatusIcon" style={{color}} viewBox="0 0 24 24" aria-label={quality.label} role="img">
+ {quality.terminal?<><path d="M12 22s7-7 7-13a7 7 0 1 0-14 0c0 6 7 13 7 13Z" fill="none" stroke="currentColor" strokeWidth="1.8"/><circle cx="12" cy="9" r="2.5" fill="currentColor"/></>:
+ quality.quality==='unknown'?<><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2"/><path d="M5.7 18.3 18.3 5.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></>:
+ <><path d="M12 19v-3m-3.5 3.2a5 5 0 0 1 7 0M5.7 16a9 9 0 0 1 12.6 0M3 12.8a13 13 0 0 1 18 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="12" cy="21" r="1.1" fill="currentColor"/></>}
+ </svg>;
 }
 function usePeerStops(peer:PlannedPeer|null,date:string){
  date=peer?.serviceDate??date;
@@ -163,7 +162,7 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
    (side===which?' headwayToggleSelected':'')} aria-expanded={side===which}
    aria-label={label+': '+formatHeadway(seconds)+
     (verified?', živě ověřeno':stable.quality==='last-known'?', poslední známá hodnota':', pouze podle JŘ')+
-    '. Otevřít podrobnosti.'}
+    '. '+headwayIndicator(stable.snapshot?.observedAt??null,now,phases[which]).label+'. Otevřít podrobnosti.'}
    title={label+(verified?' · LIVE':stable.quality==='last-known'?
     ' · poslední měření, bez aktuální LIVE polohy':' · PID GTFS / odhad')+
     (peerStatus[which]==='provisional'?' · návaznost bloku bez ověření téhož vozu':'')}
@@ -172,7 +171,7 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
    disabled={!peer}>
    <span className="headwayArrow" aria-hidden="true">{which==='ahead'?'↑':'↓'}</span>
    <span className="headwayTime">{stable.quality==='last-known'?'≈':''}{formatHeadway(seconds)}</span>
-   <StateIcon verified={verified}/>
+   <StateIcon observedAt={stable.snapshot?.observedAt??null} now={now} phase={phases[which]}/>
   </button>;
  };
  return <div className="headwayDetailsRoot" ref={root}>
