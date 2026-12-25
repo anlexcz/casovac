@@ -18,7 +18,7 @@ export function dutyPhase(args:{
  const trips=[...candidates].sort((a,b)=>a.startSeconds-b.startSeconds);
  const first=trips[0],last=trips[trips.length-1];
  const live=feature&&freshTripPosition(feature,now)?feature:null;
- const sample=live??historical??null;
+ const sample=live;
  const observed=sample?trips.find(item=>item.tripId===selectedTripId(sample)):undefined;
  if(sample&&observed&&stateOfFeature(sample)==='at_stop'){
   const at=String(path(sample,'properties.last_position.last_stop.id')??path(sample,'properties.last_position.next_stop.id')??'');
@@ -29,16 +29,13 @@ export function dutyPhase(args:{
   }
   if(at&&at===observed.originStopId&&clock<=observed.startSeconds+30)return 'before-service';
  }
- if(clock<first.startSeconds-30&&!live)return 'before-service';
+ if(clock<first.startSeconds-30&&!live)return 'unknown';
  const lastEnd=last.endSeconds;
  if(lastEnd!==undefined&&clock>lastEnd+30&&!live)return 'after-service';
 
  // An ended scheduled trip with a later verified block continuation is
  // a terminal layover, not the end of the tracked planned duty.
- const upcoming=trips.find(trip=>trip.startSeconds>clock+30);
- const completed=trips.some(trip=>trip.endSeconds!==undefined&&
-  trip.endSeconds<=clock&&trip.startSeconds<=clock);
- if(upcoming&&completed&&!live)return 'terminal-wait';
+ if(!live)return historical?'running':'unknown';
  return 'running';
 }
 export function displayDutyPhase(phase:DutyPhase):boolean{
