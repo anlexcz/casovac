@@ -43,9 +43,12 @@ export function selectTrip(features:TripFeature[],line:string,order:string,now:n
   else return {feature:null,matches,reason:'Dva vozy současně hlásí stejné pořadí bez jednoznačně novější polohy.',vehicle:null,ambiguous:true};
  }else if(vehicles.size===1)vehicle=[...vehicles.keys()][0];
  else {
+  const lastActive=[...vehicles].filter(([,trips])=>trips.some(isActiveTrip));
   const prepared=[...vehicles].filter(([,trips])=>trips.some(f=>isBeforeTrip(f)&&
    (tripStart(f)===null||tripStart(f)!>=now-30*60000)));
-  if(prepared.length===1)vehicle=prepared[0][0];
+  if(knownVehicle&&lastActive.some(([id])=>id===knownVehicle))vehicle=knownVehicle;
+  else if(lastActive.length===1)vehicle=lastActive[0][0];
+  else if(prepared.length===1)vehicle=prepared[0][0];
   else if(knownVehicle&&vehicles.has(knownVehicle))vehicle=knownVehicle;
  }
  if(!vehicle)return {feature:null,matches,reason:'Stejné pořadí je přiřazeno více vozům bez jednoznačného aktivního tripu.',vehicle:null,ambiguous:true};
@@ -82,5 +85,7 @@ export function selectTrip(features:TripFeature[],line:string,order:string,now:n
   const proposed=selectTrip(features,line,order,now,vehicleOf(previous));
   if(!proposed.ambiguous&&proposed.feature&&isActiveTrip(proposed.feature)&&freshFeature(proposed.feature,now)&&
    (observationTimestamp(proposed.feature)??-Infinity)>priorTime)return features;
-  return [...features.filter(f=>!same(f)),previous];
+  // Keep unrelated orders, but do not allow ambiguous or stale competing
+  // records for this order to displace the retained confirmed identity.
+  return [...features.filter(f=>number(orderOfTrip(f))!==number(order)||routeOf(f)!==line),previous];
  }
