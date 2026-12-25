@@ -45,6 +45,21 @@ export async function peerDutyCandidates(peer:PlannedPeer,date:string,now:number
   endSeconds:previousStops?.length?endTime(previousStops):undefined,
   originStopId:previousStops?.[0]?.id,terminalStopId:previousStops?.at(-1)?.id,blockId:first.blockId}];
  if(!previousStops?.length||seconds===null)return verified;
+ // Include the immediate predecessor, even before the planned trip starts.
+ const prior=sorted[idx-1];
+ if(prior&&prior.startSeconds<sorted[idx].startSeconds&&
+    (idx<2||sorted[idx-2].startSeconds!==prior.startSeconds)){
+  const prev=await source.getTripResolved(prior.id,date,prior.routeId);
+  if(prev&&prev.id===prior.id&&prev.date===date&&prev.blockId===first.blockId&&prev.routeId===prior.routeId){
+   const stops=await source.getTripStops(prev.id,date,prev.routeId);
+   const line=routes[prior.routeId]?.[0];
+   if(line&&stops?.length&&validBlockBoundary(mapped(stops),mapped(previousStops),true)){
+    verified.unshift({tripId:prev.id,line,startSeconds:prior.startSeconds,
+     startInstants:peer.serviceDate?starts(prev):undefined,endSeconds:endTime(stops),
+     originStopId:stops[0]?.id,terminalStopId:stops.at(-1)?.id,blockId:first.blockId});
+   }
+  }
+ }
  // Do not take a later trip past a missing/ambiguous intermediate handoff.
  for(let i=idx+1;i<sorted.length;i++){
   const entry=sorted[i],prior=sorted[i-1];
