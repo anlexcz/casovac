@@ -6,7 +6,7 @@ import {LiveScheduler} from './liveScheduler.ts';
 import {LivePositionStore} from './livePositionStore.ts';
 import {filterCoreFeatures} from './coreDutySelection.ts';
 import type {TrackedService} from './trackedService.ts';
-import {selectTrip,stateOf} from './tripSelection';
+import {selectTrip,stateOf,retainActiveTrip,isActiveTrip} from './tripSelection';
 import {readLastSeen,saveLastSeen,extractRecordedVehicle} from './lastSeen';
 import type {LastSeen} from './lastSeen';
 import {observationTimestamp,freshFeature} from './telemetry.ts';
@@ -44,6 +44,8 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const previousScanRef=useRef(0);
  const lastUsefulRef=useRef<{key:string;features:Feature[];at:number}|null>(null);
  const requestRef=useRef(0);
+ const confirmedRef=useRef<{scope:string;feature:Feature|null}>({scope:'',feature:null});
+ const resetConfirmed=()=>{confirmedRef.current={scope:'',feature:null};};
  const gpsRef=useRef<GpsFix|null>(null);
  gpsRef.current=gps;
  const recordApiRef=useRef(recorder.api);recordApiRef.current=recorder.api;
@@ -138,9 +140,14 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        nextStop:path(feature,'properties.last_position.next_stop'),
        start:path(feature,'properties.trip.start_timestamp')
      }));
+     const scope=JSON.stringify([token.trim(),active![0],active![1]]);
+     if(confirmedRef.current.scope!==scope)confirmedRef.current={scope,feature:null};
+     fetched=retainActiveTrip(fetched,confirmedRef.current.feature,active![0],active![1],Date.now());
      selectedResult=selectTrip(fetched,active![0],active![1],Date.now(),known?.vehicle);
      const proposed=selectedResult.feature;
      const selected=proposed;
+     if(selected&&freshFeature(selected,Date.now())&&isActiveTrip(selected))confirmedRef.current.feature=selected;
+     else if(confirmedRef.current.feature&&!fetched.includes(confirmedRef.current.feature))confirmedRef.current.feature=null;
      const candidates=!selected?fetched.map(feature=>({
        order:orderOf(feature),vehicle:vehicleId(feature),tripId:selectedTripId(feature),
        route:path(feature,'properties.trip.gtfs.route_short_name'),state:path(feature,'properties.last_position.state_position'),
@@ -188,5 +195,5 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
   window.addEventListener('online',reconnect);
   return()=>{alive=false;scheduler.dispose();window.removeEventListener('online',reconnect);controller.abort();store.clear();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
+ return {resetConfirmed,features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
 }
