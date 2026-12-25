@@ -120,8 +120,8 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
   if(!peer||!displayDutyPhase(phases[which]))return null;
   const measured=which==='ahead'?live.ahead:live.behind;
   const observed=sideFeatures?sideFeatures[which]:features.find(f=>selectedTripId(f)===(peerTripIds[which]||peer.tripId));
-  const timeA=selected?observationTimestamp(selected):null;
-  const timeB=observed?observationTimestamp(observed):null;
+  const timeA=measured?.ownObservedAt??(selected?observationTimestamp(selected):null);
+  const timeB=measured?.peerObservedAt??(observed?observationTimestamp(observed):null);
   const observationTime=timeA!==null&&timeB!==null?Math.min(timeA,timeB):null;
   // A change of displayed stop or route trip never invalidates an already
   // measured gap between the same scheduled duties. A different neighbour
