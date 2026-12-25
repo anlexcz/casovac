@@ -170,6 +170,18 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   </details>
  </details>
  </section>
+ <section className="panel" aria-label="Historie rozhodování">
+ <details><summary>Historie rozhodování ({recorder.session?.events.filter(e=>e.kind==='decision').length??0})</summary>
+ <p className="hint">Posledních 100 rozhodnutí testovacího záznamu, od nejnovějšího. Kompletní záznam je v exportu JSON.</p>
+ {!recorder.session&&<p className="hint">Pro sběr historie spusť záznam testovací jízdy.</p>}
+ <div className="details">{(recorder.session?.events??[]).filter(e=>e.kind==='decision').slice(-100).reverse().map((e,i)=>{
+ const d=e.data as Record<string,unknown>;
+ const label=d.type==='trip-selection'?'Výběr spoje':d.type==='chain-handoff'?'Řetězení':d.type==='telemetry-quality'?'Kvalita telemetrie':'Poloha a zastávky';
+ return <div key={e.receivedAtMs+'-'+i}><small>{new Date(e.receivedAtMs).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'})} · {label}</small>
+ <strong>{[d.outcome==='confirmed'?'Potvrzeno':d.outcome==='rejected'?'Zamítnuto':d.outcome==='retained'?'Zachováno':null,d.reason,d.quality,d.stopName].filter(Boolean).map(String).join(' · ')||label}</strong>
+ <details><summary>Podrobnosti</summary><pre>{JSON.stringify(e.data,null,2)}</pre></details></div>;
+ })}</div>
+ </details></section>
  <section className="panel recorderPanel" aria-label="Záznam diagnostiky">
  <details><summary>Záznam testovací jízdy</summary>
   <div className="row"><span className={'status '+(recorder.session?.state==='recording'?'good':'')}>{recorder.session?.state==='recording'?'Zaznamenávám':recorder.session?'Ukončeno':'Připraveno'}</span></div>
