@@ -1,5 +1,5 @@
 import {trackingPresentation} from './trackingPresentation.ts';
-import {freshFeature,observationQuality} from './telemetry.ts';
+import {freshFeature,observationQuality,observationTimestamp} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
 import {useTripData,countdownSeconds} from './tripData';
