@@ -87,5 +87,5 @@ export function selectTrip(features:TripFeature[],line:string,order:string,now:n
    (observationTimestamp(proposed.feature)??-Infinity)>priorTime)return features;
   // Keep unrelated orders, but do not allow ambiguous or stale competing
   // records for this order to displace the retained confirmed identity.
-  return [...features.filter(f=>number(orderOfTrip(f))!==number(order)||routeOf(f)!==line),previous];
+  return [...features.filter(f=>!same(f)&&(!isActiveTrip(f)||number(orderOfTrip(f))!==number(order)||routeOf(f)!==line)),previous];
  }
