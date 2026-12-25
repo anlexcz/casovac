@@ -1,5 +1,5 @@
 import {trackingPresentation} from './trackingPresentation.ts';
-import {freshFeature} from './telemetry.ts';
+import {freshFeature,observationQuality} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
 import {useTripData,countdownSeconds} from './tripData';
@@ -120,7 +120,7 @@ export function useAppController(){
  useEffect(()=>{if(rememberToken)save(TOKEN_KEY,token.trim());else save(TOKEN_KEY,'');},[rememberToken,token]);
 
 
- const {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore,peerRefresh,neighbourPulse}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
+ const {telemetryStats,communicationFailures,resetConfirmed,features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore,peerRefresh,neighbourPulse}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
 
 
  const resolved=active?selectTrip(features,active[0],active[1],now,lastSeen?.vehicle):null;
@@ -399,10 +399,20 @@ export function useAppController(){
  // Always calculate from the very same stop we display, including retained
  // or corrected remote progress, GPS, terminal layover and manual selection.
  const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
+ const historyQualityRef=useRef('');
  const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
   hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
   confidence:remoteProgress.confidence,dateVerified:!!trip.serviceDate});
- const statusColor=dataState.color,statusDescription=dataState.detail;
+ const telemetryQuality=observationQuality(remote.sourceTimestamp,now);
+ const statusColor=communicationFailures>=3?'statusRed':telemetryQuality==='fresh'?'statusGreen':telemetryQuality==='last-known'?'statusAmber':'statusGray';
+ useEffect(()=>{
+  if(!active||recorder.session?.state!=='recording'){historyQualityRef.current='';return;}
+  const key=active.join('/')+':'+telemetryQuality;
+  if(historyQualityRef.current===key)return;
+  const previous=historyQualityRef.current;historyQualityRef.current=key;
+  recordDecisionRef.current({type:'telemetry-quality',service:active.join('/'),previous:previous.split(':').pop()||null,quality:telemetryQuality,sourceTimestamp:remote.sourceTimestamp});
+ },[active,telemetryQuality,recorder.session?.id,recorder.session?.state]);
+ const statusDescription=(communicationFailures>=3?'Porucha komunikace · '+communicationFailures+' neúspěšných požadavků':telemetryQuality==='fresh'?'Aktuální data':telemetryQuality==='last-known'?'Stárnoucí data':'Zastaralá nebo nedostupná data')+' · '+dataState.detail;
  useEffect(()=>{
   const recordActive=recorder.session?.state==='recording'&&active&&(
    recorder.session.target.line===active[0]&&recorder.session.target.order===active[1]||
@@ -434,6 +444,7 @@ export function useAppController(){
   const selected=results.find(item=>item.line===parsed[0]&&item.order===parsed[1]&&!item.ambiguous);
   const observed=selected?lookup.items.find(item=>selectedTripId(item)===selected.target.tripId&&
    routeOf(item)===parsed[0]):null;
+  resetConfirmed();
   rememberedStart.current=null;
   const date=operatingDate(Date.now());
   const initial=observed?serviceFromFeature(observed,date):null;
@@ -455,6 +466,7 @@ export function useAppController(){
   setActive(parsed);
  }
  function forget(){
+  resetConfirmed();
   rememberedStart.current=null;
   setTrackedService(null);storeTrackedService(null);
   setNeighbourIndex(null);setPinnedAutoNeighbour(null);setSkippedAuto({scope:'',indices:new Map()});
@@ -467,5 +479,5 @@ export function useAppController(){
  return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerSideFeatures:peerPositions.sideFeatures,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
  peerReasons:peerPositions.reasons,peerLastKnown:peerPositions.lastKnown,
  peerDutyIds:peerPositions.dutyIds,ownHeadwayDutyId:trackedService?.verified&&serviceKey(trackedService)?
-  serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,pollStartedAt,cycleStats,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalRegistered,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
+  serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,pollStartedAt,cycleStats,telemetryStats,communicationFailures,telemetryQuality,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalRegistered,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
 }

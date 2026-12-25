@@ -6,7 +6,9 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import type {MutableRefObject} from 'react';
 import type {LivePositionStore} from './livePositionStore.ts';
 import {observationTimestamp} from './telemetry.ts';
-import {golemioJson} from './golemioClient.ts';
+import {PeerNotFoundCache} from './peerNotFoundCache.ts';
+import {recordNetworkEvent} from './networkAudit.ts';
+import {golemioJson,GolemioHttpError} from './golemioClient.ts';
 import {routeOf,selectedTripId,vehicleId} from './featureUtils.ts';
 import {tripPositionUrl,exactTripPosition,freshTripPosition} from './plannedPeerPosition.ts';
 import {peerDutyCandidates} from './peerDutyContinuity.ts';
@@ -55,10 +57,11 @@ export function usePlannedPeerPositions(args:{
  });
  // Preserve an observed vehicle for the lifetime of this exact scheduled peer.
  // Never map an unrelated vehicle solely because it has a successor trip ID.
+ const notFound=useRef(new PeerNotFoundCache());
  const known=useRef<Map<string,string>>(new Map());
  const anchorDay=useRef('');
  const anchorScope=JSON.stringify([date,token]);
- if(anchorDay.current!==anchorScope){known.current.clear();anchorDay.current=anchorScope;}
+ if(anchorDay.current!==anchorScope){known.current.clear();notFound.current.clear();anchorDay.current=anchorScope;}
  useEffect(()=>{
   if(!key){setCandidates({key:'',ahead:[],behind:[],verified:false});return;}
   let alive=true;
@@ -113,17 +116,23 @@ export function usePlannedPeerPositions(args:{
   if(!alive||document.hidden)return;
   const generation=livePositionStore.captureGeneration();
   const missing=distinct.filter(p=>!unique(livePositionStore.trip({date:p.date,tripId:p.tripId,line:p.line,startInstants:p.startInstants??[]}),p.tripId,p.line,Date.now(),p.startInstants));
-  setRemote(old=>({key,values:old.key===key?old.values:[],updatedAt:old.key===key?old.updatedAt:0,loading:!!missing.length}));
-  if(!missing.length){
+  const eligible=missing.filter(p=>{
+   const blocked=notFound.current.blocked(datedTripKey(p.tripId,p.date),Date.now());
+   if(blocked)recordNetworkEvent({source:'plannedPeerPositions',url:tripPositionUrl(p.tripId),kind:'rejected',reason:'peer-404-negative-cache',status:404});
+   return !blocked;
+  });
+  setRemote(old=>({key,values:old.key===key?old.values:[],updatedAt:old.key===key?old.updatedAt:0,loading:!!eligible.length}));
+  if(!eligible.length){
    setRemote(old=>({key,values:old.key===key?old.values:[],loading:false,updatedAt:Date.now()}));
    return;
   }
-  await Promise.all(missing.map(async p=>{
+  await Promise.all(eligible.map(async p=>{
    try{
     const response=await golemioJson<unknown>(tripPositionUrl(p.tripId),token,8000,'medium',{signal:controller.signal,source:'plannedPeerPositions'});
+    if(alive)notFound.current.clear(datedTripKey(p.tripId,p.date));
     return exactTripPosition(response,{tripId:p.tripId,line:p.line,
      order:'',scheduledGap:0,departureSeconds:p.startSeconds,referenceStopId:'',serviceDate:p.date,startInstants:p.startInstants});
-   }catch{return null;}
+   }catch(error){if(alive&&!controller.signal.aborted&&error instanceof GolemioHttpError)notFound.current.record(datedTripKey(p.tripId,p.date),error.status,Date.now());return null;}
   })).then(values=>{
    if(!alive)return;
    // Merge per trip; one failed request must not remove other measured trips.
@@ -131,7 +140,7 @@ export function usePlannedPeerPositions(args:{
    // observations for 180s without pretending they are LIVE after 90s.
    const received=Date.now();
    livePositionStore.ingest(generation,values.filter((v):v is Feature=>v!==null),received);
-   missing.forEach((job,i)=>{const f=values[i];if(f)vehicleObservations.observe(job.date,f,received);});
+   eligible.forEach((job,i)=>{const f=values[i];if(f)vehicleObservations.observe(job.date,f,received);});
    setRemote(old=>({key,values:[...new Map([
     ...(old.key===key?old.values:[]),
     ...values.filter((v):v is Feature=>v!==null)

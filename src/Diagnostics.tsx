@@ -1,3 +1,5 @@
+import {advanceTelemetryStats} from './telemetryStats.ts';
+import type {TelemetryStats} from './telemetryStats.ts';
 import './diagnosticDashboard.css';
 import type {useCoreDutyTracking} from './useCoreDutyTracking';
 import type {TrackedService} from './trackedService';
@@ -13,6 +15,9 @@ import type {PeerPositionStatus} from './usePlannedPeerPositions.ts';
 import type {DutyPhase} from './trackedDuty.ts';
 import type {PeerLiveResolution} from './peerLiveResolve.ts';
 import {observationQuality} from './telemetry.ts';
+import {networkAuditReport,downloadNetworkAudit} from './networkAudit.ts';
+import type {NetworkAuditReport} from './networkAudit.ts';
+import {transitionCounts} from './cas19NetworkStats.ts';
 import {useMemo,useState} from 'react';
 import {useNeighbourDiagnostics,downloadNeighbourDiagnostics} from './neighbourDiagnostics';
 import {auditStopIds,stopAuditReport} from './stopAudit';
@@ -21,6 +26,7 @@ import {formatStopTime} from './tripData';
 import type {GpsFix} from './position';
 type Feature={properties?:Record<string,unknown>;geometry?:{coordinates?:unknown}};
 type Props={
+ telemetryStats:TelemetryStats;
  trackedService:TrackedService|null;
  coreTracking:ReturnType<typeof useCoreDutyTracking>;
  active:[string,string]|null;features:Feature[];chosen:Feature|null;trip:TripData;
@@ -46,8 +52,10 @@ type Props={
 };
 const value=(v:unknown)=>v===undefined||v===null?'—':String(v);
 const path=(obj:unknown,p:string):unknown=>p.split('.').reduce<unknown>((v,k)=>v&&typeof v==='object'?(v as Record<string,unknown>)[k]:undefined,obj);
-export default function Diagnostics({trackedService,coreTracking,active,features,chosen,trip,gps,gpsError,gpsWanted,gpsAge,age,lastFetch,error,matchingCount,position,positionState,vehicleDistance,manual,setManual,selectedTrip,setSelectedTrip,startGps,stopGps,nextStopId,departure,remote,remoteProgress,onboard,onboardDecision,terminalWaiting,terminalName,queryMode,terminalCandidates,lastSeen,relatedVehicle,chainDiagnostic,lastHandoff,plannedHandoff,handoffContinuity,handoffDeparture,recorder,neighbourGate,probeNeighbourBoard,
+export default function Diagnostics({telemetryStats,trackedService,coreTracking,active,features,chosen,trip,gps,gpsError,gpsWanted,gpsAge,age,lastFetch,error,matchingCount,position,positionState,vehicleDistance,manual,setManual,selectedTrip,setSelectedTrip,startGps,stopGps,nextStopId,departure,remote,remoteProgress,onboard,onboardDecision,terminalWaiting,terminalName,queryMode,terminalCandidates,lastSeen,relatedVehicle,chainDiagnostic,lastHandoff,plannedHandoff,handoffContinuity,handoffDeparture,recorder,neighbourGate,probeNeighbourBoard,
  peerPositionStatus,peerPhases,peerReasons,peerLastKnown}:Props){
+ const [networkReport,setNetworkReport]=useState<NetworkAuditReport|null>(null);
+ const transitions=transitionCounts(recorder.session?.events??[]);
  const stops:Stop[]=trip.stops;
  const neighbourTrace=useNeighbourDiagnostics();
  const neighbourLast=neighbourTrace.events.at(-1)??null;
@@ -64,6 +72,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  const report=()=>stopAuditReport(stopAudit,trip.tripId)+'\n'+stops.map(s=>s.sequence+' | '+s.name+' | '+(s.id||'(bez ID)')).join('\n');
  async function copyAudit(){try{await navigator.clipboard.writeText(report());setCopyState('Zkopírováno – bez tokenu a GPS telefonu.');}catch{setCopyState('Prohlížeč nepovolil kopírování. Otevři textový výpis níže.');}}
 
+ const stats=advanceTelemetryStats(telemetryStats,Date.now());
+ const total=stats.at-stats.since;
  const quality=observationQuality(remote.sourceTimestamp,Date.now());
  const qualityLabel={fresh:'Čerstvé měření', 'last-known':'Poslední známé měření',expired:'Zastaralé měření',unknown:'Neznámý čas měření'}[quality];
  const selectionDay=trackedService?.serviceDate;
@@ -77,6 +87,19 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   {label:'Okolní spoje',state:!neighbourGate.enabled?'Vypnuty':!neighbourGate.hasPlatform?'Bez vybrané hrany':'Hrana identifikována',tone:''}
  ];
  return <section className="diagnosticStack" aria-label="Provozní diagnostika">
+ <section className="panel" aria-label="Skutečný síťový provoz"><details><summary>Skutečný síťový provoz · CAS-15</summary>
+ <button className="quiet" onClick={()=>void networkAuditReport().then(setNetworkReport)}>Aktualizovat statistiky</button>
+ <button className="quiet" onClick={()=>void downloadNetworkAudit()}>Stáhnout síťový JSON</button>
+ {networkReport&&<div className="details">
+ <div><small>Verze / build</small><strong>{networkReport.appVersion} / {networkReport.build}</strong></div>
+ <div><small>Popředí / pozadí</small><strong>{(networkReport.exposure.activeMs/60000).toFixed(1)} / {(networkReport.exposure.backgroundMs/60000).toFixed(1)} min</strong></div>
+ <div><small>HTTP za hodinu v popředí</small><strong>{networkReport.exposure.httpPerActiveHour?.toFixed(1)??'—'}</strong></div>
+ {networkReport.cadence.map(c=><div key={c.source}><small>{c.source} · {c.http} HTTP</small><strong>{c.meanIntervalMs===null?'—':(c.meanIntervalMs/1000).toFixed(1)+' s průměr · '+(c.maxIntervalMs!/1000).toFixed(1)+' s max'}</strong></div>)}
+ </div>}
+ <p className="hint">Intervaly skutečných HTTP startů, nikoli plánovače. Popředí znamená viditelnou stránku. Pro srovnání CAS-15 použij stejně dlouhé relace ve stejném režimu.</p>
+ <div className="details"><div><small>Rozhodnutí o tripu: potvrzeno / zachováno</small><strong>{transitions.tripConfirmed} / {transitions.tripRetained}</strong></div><div><small>Řetězení: potvrzeno / odmítnuto</small><strong>{transitions.chainConfirmed} / {transitions.chainRejected}</strong></div></div>
+ <p className="hint">Počty rozhodnutí pocházejí z testovacího záznamu, nikoli z počtu skutečně provedených přepnutí.</p>
+ </details></section>
  <section className="panel" aria-label="Souhrn systému"><h2>Stav systému</h2>
  <div className="apiKpis">
  <div><small>Stáří měření</small><strong>{remote.sourceAge===null?'—':remote.sourceAge+' s'}</strong></div>
@@ -170,6 +193,25 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   </details>
  </details>
  </section>
+ <section className="panel" aria-label="Statistiky telemetrie"><details><summary>Kvalita telemetrie · vlastní vůz</summary>
+ <div className="details">
+ <div><small>Nová / opakovaná / starší / chybějící měření</small><strong>{stats.unique} / {stats.repeated} / {stats.older} / {stats.missing}</strong></div>
+ <div><small>Průměrný interval</small><strong>{stats.intervalCount?(stats.intervalSumMs/stats.intervalCount/1000).toFixed(1)+' s':'—'}</strong></div>
+ <div><small>Nejdelší interval</small><strong>{stats.intervalCount?(stats.longestIntervalMs/1000).toFixed(1)+' s':'—'}</strong></div>
+ {(['fresh','last-known','expired','unknown'] as const).map((q,i)=><div key={q}><small>{['Čerstvá','Stárnoucí','Zastaralá','Neznámá'][i]}</small><strong>{total>0?(100*stats.durations[q]/total).toFixed(1)+' %':'—'}</strong></div>)}
+ </div></details></section>
+ <section className="panel" aria-label="Historie rozhodování">
+ <details><summary>Historie rozhodování ({recorder.session?.events.filter(e=>e.kind==='decision').length??0})</summary>
+ <p className="hint">Posledních 100 rozhodnutí testovacího záznamu, od nejnovějšího. Kompletní záznam je v exportu JSON.</p>
+ {!recorder.session&&<p className="hint">Pro sběr historie spusť záznam testovací jízdy.</p>}
+ <div className="details">{(recorder.session?.events??[]).filter(e=>e.kind==='decision').slice(-100).reverse().map((e,i)=>{
+ const d=e.data as Record<string,unknown>;
+ const label=d.type==='trip-selection'?'Výběr spoje':d.type==='chain-handoff'?'Řetězení':d.type==='telemetry-quality'?'Kvalita telemetrie':'Poloha a zastávky';
+ return <div key={e.receivedAtMs+'-'+i}><small>{new Date(e.receivedAtMs).toLocaleTimeString('cs-CZ',{timeZone:'Europe/Prague'})} · {label}</small>
+ <strong>{[d.outcome==='confirmed'?'Potvrzeno':d.outcome==='rejected'?'Zamítnuto':d.outcome==='retained'?'Zachováno':null,d.reason,d.quality,d.stopName].filter(Boolean).map(String).join(' · ')||label}</strong>
+ <details><summary>Podrobnosti</summary><pre>{JSON.stringify(e.data,null,2)}</pre></details></div>;
+ })}</div>
+ </details></section>
  <section className="panel recorderPanel" aria-label="Záznam diagnostiky">
  <details><summary>Záznam testovací jízdy</summary>
   <div className="row"><span className={'status '+(recorder.session?.state==='recording'?'good':'')}>{recorder.session?.state==='recording'?'Zaznamenávám':recorder.session?'Ukončeno':'Připraveno'}</span></div>
@@ -195,7 +237,7 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   <div className="recorderActions">
    {!recorder.session&&<button className="primary" disabled={!recorder.ready||!active} onClick={()=>{if(active)recorder.start(active[0],active[1],includePhone,scenario);}}>● Spustit záznam</button>}
    {recorder.session?.state==='recording'&&<button className="primary" onClick={recorder.stop}>■ Ukončit záznam</button>}
-   {recorder.session&&<button className="quiet" onClick={recorder.download}>↓ Stáhnout JSON ({recorder.session.events.length})</button>}
+   {recorder.session&&<button className="quiet" onClick={()=>recorder.download(stats)}>↓ Stáhnout JSON ({recorder.session.events.length})</button>}
    {recorder.session?.state==='stopped'&&<button className="quiet" onClick={()=>{if(window.confirm('Smazat uložený záznam? Nejprve jej stáhni.'))recorder.discard();}}>Smazat záznam</button>}
   </div>
   {recorder.error&&<p className="warn" role="alert">{recorder.error}</p>}

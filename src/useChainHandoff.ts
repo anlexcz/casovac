@@ -1,5 +1,5 @@
 import {freshFeature,freshObservation} from './telemetry.ts';
-import {useEffect} from 'react';
+import {useEffect,useRef} from 'react';
 import type {Dispatch,MutableRefObject,SetStateAction} from 'react';
 import {readLastSeen,saveLastSeen} from './lastSeen';
 import type {LastSeen} from './lastSeen';
@@ -52,6 +52,14 @@ export function useChainHandoff({
   freshObservation(plannedHandoff.next.observedAt??null,Date.now())&&
   nextTrip.tripId===plannedHandoff.next.tripId&&!nextTrip.loading&&
   trip.tripId===tripId&&trip.stops.length>1&&manual===null;
+ const lastDecision=useRef('');
+ useEffect(()=>{
+  if(!enabled||!active||!plannedHandoff){lastDecision.current='';return;}
+  const reason=handoffReady?'Přechod potvrzen':!chosen?'Chybí vozidlo':!continuity.ok?continuity.reason:!transferConfirmed?'Chybí potvrzení ukončení aktivního spoje':!freshFeature(chosen,Date.now())||!freshObservation(plannedHandoff.next.observedAt??null,Date.now())?'Neaktuální telemetrie':manual!==null?'Ruční korekce':'Jízdní řád není připraven';
+  const event={type:'chain-handoff',from:active.join('/'),tripId,nextTripId:plannedHandoff.next.tripId,outcome:handoffReady?'confirmed':'rejected',reason};
+  const signature=JSON.stringify(event);
+  if(lastDecision.current!==signature){lastDecision.current=signature;recorder.decision(event);}
+ },[enabled,active,plannedHandoff,chosen,continuity.ok,continuity.reason,transferConfirmed,handoffReady,manual,tripId,recorder.decision]);
  useEffect(()=>{
   if(!handoffReady||!active||!chosen||!plannedHandoff)return;
   const next=plannedHandoff.next;

@@ -6,7 +6,7 @@ import {LiveScheduler} from './liveScheduler.ts';
 import {LivePositionStore} from './livePositionStore.ts';
 import {filterCoreFeatures} from './coreDutySelection.ts';
 import type {TrackedService} from './trackedService.ts';
-import {selectTrip,stateOf} from './tripSelection';
+import {selectTrip,stateOf,retainActiveTrip,isActiveTrip} from './tripSelection';
 import {readLastSeen,saveLastSeen,extractRecordedVehicle} from './lastSeen';
 import type {LastSeen} from './lastSeen';
 import {observationTimestamp,freshFeature} from './telemetry.ts';
@@ -15,6 +15,7 @@ import type {Feature,Obj} from './featureUtils';
 import type {GpsFix} from './position';
 import type {useRecorder} from './recorder';
 
+import {emptyTelemetryStats,observeTelemetry} from './telemetryStats.ts';
 const API='https://api.golemio.cz/v2/vehiclepositions';
 // Own vehicle is the highest-priority stream. Missed refreshes retain the
 // last confirmed response; stale measurements must not be claimed as fresh.
@@ -30,12 +31,14 @@ type Props={
  handoffFallbackRef:MutableRefObject<HandoffFallback|null>;
 };
 export function useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef}:Props){
+ const [telemetryStats,setTelemetryStats]=useState(()=>emptyTelemetryStats(Date.now()));
  const [features,setFeatures]=useState<Feature[]>([]);
  const [lastFetch,setLastFetch]=useState<number|null>(null);
  const [queryMode,setQueryMode]=useState('active');
  const [relatedVehicle,setRelatedVehicle]=useState<{vehicle:string;route:string;order:string;state:string;time:number}|null>(null);
  const [terminalCandidates,setTerminalCandidates]=useState<unknown[]>([]);
  const [loading,setLoading]=useState(false);
+ const [communicationFailures,setCommunicationFailures]=useState(0);
  const [cycleStats,setCycleStats]=useState({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
  const [pollStartedAt,setPollStartedAt]=useState<number|null>(null);
  const neighbourPulse=useRef<((tick:number)=>void)|null>(null);
@@ -44,11 +47,17 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const previousScanRef=useRef(0);
  const lastUsefulRef=useRef<{key:string;features:Feature[];at:number}|null>(null);
  const requestRef=useRef(0);
+ const confirmedRef=useRef<{scope:string;feature:Feature|null}>({scope:'',feature:null});
+ const resetConfirmed=()=>{setTelemetryStats(emptyTelemetryStats(Date.now()));confirmedRef.current={scope:'',feature:null};};
  const gpsRef=useRef<GpsFix|null>(null);
  gpsRef.current=gps;
+ const recordDecisionRef=useRef(recorder.decision);recordDecisionRef.current=recorder.decision;
+ const decisionSignatureRef=useRef('');
  const recordApiRef=useRef(recorder.api);recordApiRef.current=recorder.api;
  const recordErrorRef=useRef(recorder.apiError);recordErrorRef.current=recorder.apiError;
  useEffect(()=>{
+  decisionSignatureRef.current='';
+  setCommunicationFailures(0);
   if(!active||!token.trim()){sharedStore.current.clear();return;}
   setPollStartedAt(null);setCycleStats({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
   const store=sharedStore.current;
@@ -66,6 +75,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
     if(!alive||controller.signal.aborted)return;
     if(!data||typeof data!=='object'||!Array.isArray((data as Obj).features))throw Error('Neplatná odpověď živých poloh');
     if(alive&&generation===requestRef.current){
+     setCommunicationFailures(0);
      const standard=(data as {features:Feature[]}).features;
      store.ingest(storeGeneration,standard);
      let fetched=filterCoreFeatures(standard,trackedService);
@@ -138,9 +148,28 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
        nextStop:path(feature,'properties.last_position.next_stop'),
        start:path(feature,'properties.trip.start_timestamp')
      }));
+     const scope=JSON.stringify([token.trim(),active![0],active![1]]);
+     if(confirmedRef.current.scope!==scope)confirmedRef.current={scope,feature:null};
+     const rawSelection=selectTrip(standard,active![0],active![1],Date.now(),known?.vehicle).feature;
+     const rawVehicle=rawSelection?vehicleId(rawSelection):'';
+     const rawTimestamp=observationTimestamp(rawSelection);
+     const measuredAt=Date.now();
+     setTelemetryStats(s=>observeTelemetry(s,rawVehicle==='—'?'':rawVehicle,rawTimestamp,measuredAt));
+     const prior=confirmedRef.current.feature;
+     const beforeRetention=selectTrip(fetched,active![0],active![1],Date.now(),known?.vehicle);
+     fetched=retainActiveTrip(fetched,prior,active![0],active![1],Date.now());
      selectedResult=selectTrip(fetched,active![0],active![1],Date.now(),known?.vehicle);
      const proposed=selectedResult.feature;
      const selected=proposed;
+     const retained=!!prior&&selected===prior;
+     const previousId=prior?selectedTripId(prior):null;
+     const proposedId=beforeRetention.feature?selectedTripId(beforeRetention.feature):null;
+     const selectedId=selected?selectedTripId(selected):null;
+     const decision={type:'trip-selection',line:active![0],order:active![1],previousId,proposedId,selectedId,vehicle:selected?vehicleId(selected):null,outcome:retained?'retained':selectedId&&selectedId!==previousId?'confirmed':'unchanged',reason:retained?'Chybí novější jednoznačný důkaz pro opuštění potvrzeného spoje.':selectedResult.reason,proposedReason:beforeRetention.reason,ambiguous:beforeRetention.ambiguous};
+     const signature=JSON.stringify(decision);
+     if(signature!==decisionSignatureRef.current){decisionSignatureRef.current=signature;recordDecisionRef.current(decision);}
+     if(selected&&freshFeature(selected,Date.now())&&isActiveTrip(selected))confirmedRef.current.feature=selected;
+     else if(confirmedRef.current.feature&&!fetched.includes(confirmedRef.current.feature))confirmedRef.current.feature=null;
      const candidates=!selected?fetched.map(feature=>({
        order:orderOf(feature),vehicle:vehicleId(feature),tripId:selectedTripId(feature),
        route:path(feature,'properties.trip.gtfs.route_short_name'),state:path(feature,'properties.last_position.state_position'),
@@ -172,7 +201,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
      }
      setFeatures(fetched);setQueryMode(queryMode);setTerminalCandidates(terminalCandidatesFound);setLastFetch(Date.now());setError('');
     }
-   }catch(e){if(alive&&!controller.signal.aborted&&!(e instanceof DOMException&&e.name==='AbortError')){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
+   }catch(e){if(alive&&!controller.signal.aborted&&!(e instanceof DOMException&&e.name==='AbortError')){setCommunicationFailures(n=>n+1);const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
    finally{busy=false;if(alive)setLoading(false);}
   }
   const scheduler=new LiveScheduler(async batch=>{
@@ -188,5 +217,5 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
   window.addEventListener('online',reconnect);
   return()=>{alive=false;scheduler.dispose();window.removeEventListener('online',reconnect);controller.abort();store.clear();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
+ return {telemetryStats,communicationFailures,resetConfirmed,features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
 }

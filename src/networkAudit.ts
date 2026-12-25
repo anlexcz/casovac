@@ -4,8 +4,19 @@ import {IndexedNetworkAudit} from './networkAuditStore.ts';
 import {addDay,dailyCutoff,DETAIL_MS,groupMetrics,mergeMetrics,summarize} from './networkAuditModel.ts';
 import type {DayMetrics,HttpOutcome,NetworkEvent,NetworkEventKind,PageContext} from './networkAuditModel.ts';
 export type {NetworkEventKind,NetworkEvent} from './networkAuditModel.ts';
+import {httpCadence,exposureStats} from './cas19NetworkStats.ts';
+const sessionStarted=Date.now();
+let exposureAt=sessionStarted,activeMs=0,backgroundMs=0;
+let visible=typeof document!=='undefined'&&!document.hidden;
+function advanceExposure(now:number){
+ const elapsed=Math.max(0,now-exposureAt);
+ if(visible)activeMs+=elapsed;else backgroundMs+=elapsed;
+ exposureAt=now;
+}
 let revision=0,changedAt=Date.now(),hiddenAt:number|null=null,lastEvent='initial';
 function lifecycle(event:Event){
+ advanceExposure(Date.now());
+ visible=event.type==='pagehide'||event.type==='freeze'?false:!document.hidden;
  revision++;changedAt=Date.now();lastEvent=event.type;
  if(event.type==='visibilitychange')hiddenAt=document.hidden?changedAt:null;
 }
@@ -78,7 +89,9 @@ export async function networkAuditReport(now=Date.now()){
   .sort((a,b)=>a.atMs-b.atMs);
  const days=new Map((snapshot?.days??[]).map(d=>[d.day,d]));
  for(const [day,row] of fallbackDays){if(day<dailyCutoff(now))continue;const prior=days.get(day);days.set(day,prior?{day,...mergeMetrics(prior,row)}:row);}
- return {version:3,scope:'local-browser' as const,storage:snapshot?(degraded?'partial':'persistent'):'memory-only',
+ advanceExposure(now);
+ const sessionEvents=events.filter(e=>e.atMs>=sessionStarted);
+ return {version:4,build:import.meta.env?.VITE_BUILD_ID??'development',appVersion:import.meta.env?.VITE_APP_VERSION??'unknown',cadence:httpCadence(sessionEvents),exposure:exposureStats(activeMs,backgroundMs,sessionEvents),sessionStartedAt:new Date(sessionStarted).toISOString(),scope:'local-browser' as const,storage:snapshot?(degraded?'partial':'persistent'):'memory-only',
   exportedAt:new Date(now).toISOString(),scenario:getNetworkAuditScenario(),events,
   days:[...days.values()].sort((a,b)=>b.day.localeCompare(a.day)),
   total:summarize(events),summary:groupMetrics(events)};

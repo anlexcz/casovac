@@ -44,10 +44,10 @@ async function write(value:RecorderSession|null):Promise<void>{
  });
 }
 
-function exportFile(session:RecorderSession){
+function exportFile(session:RecorderSession,telemetryStats?:unknown){
  const exportCopy=structuredClone(session);
  // Raw Golemio snapshots are retained. Never export a private token.
- const safe=scrub(exportCopy);
+ const safe=scrub({...exportCopy,telemetryStats});
  const blob=new Blob([JSON.stringify(safe,null,2)],{type:'application/json;charset=utf-8'});
  const url=URL.createObjectURL(blob);
  const a=document.createElement('a');
@@ -147,6 +147,6 @@ export function useRecorder(){
    append('chain',data);
  },[append]);
  const note=useCallback((message:string)=>{if(message.trim())append('note',{message:message.trim()});},[append]);
- const download=useCallback(()=>{const value=ref.current;if(value)exportFile(value);},[]);
+ const download=useCallback((telemetryStats?:unknown)=>{const value=ref.current;if(value)exportFile(value,telemetryStats);},[]);
  return {session,ready,error,start,stop,discard,download,api,apiError,trip,gps,note,decision,chain,follow};
 }
