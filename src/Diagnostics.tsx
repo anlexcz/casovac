@@ -1,3 +1,5 @@
+import {advanceTelemetryStats} from './telemetryStats.ts';
+import type {TelemetryStats} from './telemetryStats.ts';
 import './diagnosticDashboard.css';
 import type {useCoreDutyTracking} from './useCoreDutyTracking';
 import type {TrackedService} from './trackedService';
@@ -21,6 +23,7 @@ import {formatStopTime} from './tripData';
 import type {GpsFix} from './position';
 type Feature={properties?:Record<string,unknown>;geometry?:{coordinates?:unknown}};
 type Props={
+ telemetryStats:TelemetryStats;
  trackedService:TrackedService|null;
  coreTracking:ReturnType<typeof useCoreDutyTracking>;
  active:[string,string]|null;features:Feature[];chosen:Feature|null;trip:TripData;
@@ -46,7 +49,7 @@ type Props={
 };
 const value=(v:unknown)=>v===undefined||v===null?'—':String(v);
 const path=(obj:unknown,p:string):unknown=>p.split('.').reduce<unknown>((v,k)=>v&&typeof v==='object'?(v as Record<string,unknown>)[k]:undefined,obj);
-export default function Diagnostics({trackedService,coreTracking,active,features,chosen,trip,gps,gpsError,gpsWanted,gpsAge,age,lastFetch,error,matchingCount,position,positionState,vehicleDistance,manual,setManual,selectedTrip,setSelectedTrip,startGps,stopGps,nextStopId,departure,remote,remoteProgress,onboard,onboardDecision,terminalWaiting,terminalName,queryMode,terminalCandidates,lastSeen,relatedVehicle,chainDiagnostic,lastHandoff,plannedHandoff,handoffContinuity,handoffDeparture,recorder,neighbourGate,probeNeighbourBoard,
+export default function Diagnostics({telemetryStats,trackedService,coreTracking,active,features,chosen,trip,gps,gpsError,gpsWanted,gpsAge,age,lastFetch,error,matchingCount,position,positionState,vehicleDistance,manual,setManual,selectedTrip,setSelectedTrip,startGps,stopGps,nextStopId,departure,remote,remoteProgress,onboard,onboardDecision,terminalWaiting,terminalName,queryMode,terminalCandidates,lastSeen,relatedVehicle,chainDiagnostic,lastHandoff,plannedHandoff,handoffContinuity,handoffDeparture,recorder,neighbourGate,probeNeighbourBoard,
  peerPositionStatus,peerPhases,peerReasons,peerLastKnown}:Props){
  const stops:Stop[]=trip.stops;
  const neighbourTrace=useNeighbourDiagnostics();
@@ -64,6 +67,8 @@ export default function Diagnostics({trackedService,coreTracking,active,features
  const report=()=>stopAuditReport(stopAudit,trip.tripId)+'\n'+stops.map(s=>s.sequence+' | '+s.name+' | '+(s.id||'(bez ID)')).join('\n');
  async function copyAudit(){try{await navigator.clipboard.writeText(report());setCopyState('Zkopírováno – bez tokenu a GPS telefonu.');}catch{setCopyState('Prohlížeč nepovolil kopírování. Otevři textový výpis níže.');}}
 
+ const stats=advanceTelemetryStats(telemetryStats,Date.now());
+ const total=stats.at-stats.since;
  const quality=observationQuality(remote.sourceTimestamp,Date.now());
  const qualityLabel={fresh:'Čerstvé měření', 'last-known':'Poslední známé měření',expired:'Zastaralé měření',unknown:'Neznámý čas měření'}[quality];
  const selectionDay=trackedService?.serviceDate;
@@ -170,6 +175,13 @@ export default function Diagnostics({trackedService,coreTracking,active,features
   </details>
  </details>
  </section>
+ <section className="panel" aria-label="Statistiky telemetrie"><details><summary>Kvalita telemetrie · vlastní vůz</summary>
+ <div className="details">
+ <div><small>Nová / opakovaná / starší / chybějící měření</small><strong>{stats.unique} / {stats.repeated} / {stats.older} / {stats.missing}</strong></div>
+ <div><small>Průměrný interval</small><strong>{stats.intervalCount?(stats.intervalSumMs/stats.intervalCount/1000).toFixed(1)+' s':'—'}</strong></div>
+ <div><small>Nejdelší interval</small><strong>{stats.intervalCount?(stats.longestIntervalMs/1000).toFixed(1)+' s':'—'}</strong></div>
+ {(['fresh','last-known','expired','unknown'] as const).map((q,i)=><div key={q}><small>{['Čerstvá','Stárnoucí','Zastaralá','Neznámá'][i]}</small><strong>{total>0?(100*stats.durations[q]/total).toFixed(1)+' %':'—'}</strong></div>)}
+ </div></details></section>
  <section className="panel" aria-label="Historie rozhodování">
  <details><summary>Historie rozhodování ({recorder.session?.events.filter(e=>e.kind==='decision').length??0})</summary>
  <p className="hint">Posledních 100 rozhodnutí testovacího záznamu, od nejnovějšího. Kompletní záznam je v exportu JSON.</p>
