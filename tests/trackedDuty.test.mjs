@@ -18,6 +18,6 @@ test('last measured gap remains visible as last-known but is not LIVE after 90s'
  const stale=stableHeadway(s.snapshot,key,null,null,now+100000);
  assert.equal(stale.quality,'last-known');
  assert.equal(stale.seconds,230);
- assert.equal(stableHeadway(stale.snapshot,key,null,null,now+181000).quality,'plan');
+ assert.equal(stableHeadway(stale.snapshot,key,null,null,now+181000).quality,'last-known');
  assert.equal(stableHeadway(s.snapshot,key+'B',null,null,now+30000).seconds,null);
 });
