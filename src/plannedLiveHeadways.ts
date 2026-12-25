@@ -2,7 +2,7 @@
  * The planned side/identity is authoritative. A live snapshot must never
  * replace the chosen peer merely because another vehicle is closer.
  */
-import {freshFeature} from './telemetry.ts';
+import {freshFeature,observationQuality,observationTimestamp} from './telemetry.ts';
 import {orderOf,path,routeOf,selectedTripId,stateOfFeature,vehicleId} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
 import type {PlannedHeadways,PlannedPeer} from './plannedHeadways.ts';
@@ -31,7 +31,7 @@ export function estimatedPeerGap(args:{
 }):number|null{
  const {planned,side,selected,now}=args;
  if(!planned)return null;
- const own=selected&&fresh(selected,now)?delay(selected):null;
+ const own=selected&&['fresh','last-known'].includes(observationQuality(observationTimestamp(selected),now))&&['on_track','at_stop'].includes(stateOfFeature(selected))?delay(selected):null;
  return Math.max(0,Math.round(planned.scheduledGap+
   (own===null?0:side==='ahead'?own:-own)));
 }
