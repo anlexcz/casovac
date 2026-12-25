@@ -14,3 +14,16 @@ export function exposureStats(activeMs:number,backgroundMs:number,events:Network
  const backgroundHttp=events.filter(e=>e.kind==='http'&&e.startContext?.visibility==='hidden').length;
  return {activeMs,backgroundMs,foregroundHttp,backgroundHttp,httpPerActiveHour:activeMs>0?foregroundHttp*3600000/activeMs:null};
 }
+
+export function transitionCounts(events:readonly {kind:string;data:unknown}[]){
+ const counts={tripConfirmed:0,tripRetained:0,chainConfirmed:0,chainRejected:0};
+ for(const e of events){
+  if(e.kind!=='decision'||!e.data||typeof e.data!=='object')continue;
+  const d=e.data as {type?:string;outcome?:string};
+  if(d.type==='trip-selection'&&d.outcome==='confirmed')counts.tripConfirmed++;
+  if(d.type==='trip-selection'&&d.outcome==='retained')counts.tripRetained++;
+  if(d.type==='chain-handoff'&&d.outcome==='confirmed')counts.chainConfirmed++;
+  if(d.type==='chain-handoff'&&d.outcome==='rejected')counts.chainRejected++;
+ }
+ return counts;
+}
