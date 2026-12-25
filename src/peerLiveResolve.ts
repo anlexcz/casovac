@@ -32,7 +32,7 @@ export function selectDutyLive(args:{
   if(vehicles.length!==1){reason='ambiguous';continue;}
   const feature=current[0],car=vehicleId(feature);
   if(!freshTripPosition(feature,now)||car==='—'){reason='stale';continue;}
-  if(candidate.tripId!==originalTripId&&anchor&&car!==anchor){
+  if(anchor&&car!==anchor){
    reason='vehicle-mismatch';continue;
   }
   return {feature,tripId:candidate.tripId,reason:'found',
