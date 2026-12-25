@@ -9,7 +9,7 @@ export type DepartureTelemetry={
  phase:DeparturePhase;stopIndex:number|null;displayIndex:number|null;reason:string;
  samples:number;seconds:number;distance:number|null;along:number|null;
  increase:number|null;speed:number|null;accuracy:number|null;
- crossTrack:number|null;routeReady:boolean;lastSwitch:string|null;
+ crossTrack:number|null;routeReady:boolean;lastSwitch:string|null;confirmedDepartureAt:number|null;
 };
 type Evidence={time:number;distance:number;along:number;speed:number};
 type State={phase:DeparturePhase;stopIndex:number|null;since:number;samples:Evidence[];
@@ -161,6 +161,6 @@ export function useDepartureDetection(args:{
   increase:state.samples.length>=2?state.samples[state.samples.length-1].distance-state.samples[0].distance:null,
   speed:gps?.speed===null||gps?.speed===undefined?null:gps.speed*3.6,
   accuracy:gps?.accuracy??null,crossTrack:p?.crossTrack??null,routeReady:route.length>=2&&stopProgress.some(n=>n!==null),
-  lastSwitch:state.lastSwitch
+  lastSwitch:state.lastSwitch,confirmedDepartureAt:state.phase==='left'?state.since:null
  };
 }

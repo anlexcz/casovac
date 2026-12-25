@@ -41,12 +41,14 @@ test('a different scheduled duty or traffic direction never inherits the old gap
  assert.equal(stableHeadway(snapshot,pair('ahead','block:B-99'),null,null,baseline+2000).seconds,null);
  assert.equal(stableHeadway(snapshot,pair('behind','block:B-42'),null,null,baseline+2000).seconds,null);
 });
-test('expired measurement stays out of LIVE while unchanged number is kept for three minutes',()=>{
+test('expired measurement stays out of LIVE and retains the last known gap',()=>{
  const key=pair('behind','block:B-43');
  const first=stableHeadway(null,key,{seconds:826,order:'9'},baseline,baseline+1000);
  assert.equal(stableHeadway(first.snapshot,key,null,null,baseline+90001).quality,'last-known');
  assert.equal(stableHeadway(first.snapshot,key,null,null,baseline+179999).seconds,826);
- assert.equal(stableHeadway(first.snapshot,key,null,null,baseline+180001).seconds,null);
+ assert.equal(stableHeadway(first.snapshot,key,null,null,baseline+180001).seconds,826);
+ assert.equal(stableHeadway(first.snapshot,key,null,null,baseline+3600000).quality,'last-known');
+ assert.equal(stableHeadway(first.snapshot,key,null,null,baseline+3600000).seconds,826);
 });
 test('safe one-time promotion from trip identity to verified block does not renew measured timestamp',()=>{
  const tripKey=pair('ahead','trip:old-trip'),blockKey=pair('ahead','block:verified-B');

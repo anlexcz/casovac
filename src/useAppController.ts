@@ -1,5 +1,5 @@
 import {trackingPresentation} from './trackingPresentation.ts';
-import {freshFeature,observationQuality} from './telemetry.ts';
+import {freshFeature,observationQuality,observationTimestamp} from './telemetry.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {selectTrip,isBeforeTrip,stateOf,terminalTrip} from './tripSelection';
 import {useTripData,countdownSeconds} from './tripData';
@@ -28,6 +28,7 @@ import {serviceKey} from './trackedService';
 import {useGpsTracking} from './useGpsTracking';
 import {usePlannedHeadways} from './usePlannedHeadways.ts';
 import {usePlannedPeerPositions} from './usePlannedPeerPositions.ts';
+import {gpsHeadwayDelay} from './gpsHeadwayDelay.ts';
 import {resolvePlannedLiveHeadways} from './plannedLiveHeadways.ts';
 import {useStopNeighbours} from './useStopNeighbours';
 import {useAutoPlatformPlan} from './useAutoPlatformPlan.ts';
@@ -197,10 +198,7 @@ export function useAppController(){
   enabled:showHeadways&&!!active,planned:plannedHeadways.data,
   features,token:token.trim(),now,date:planDate
  });
- const plannedLiveHeadways=resolvePlannedLiveHeadways({
-  planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
-  tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures
- });
+
  const age=lastFetch===null?null:Math.max(0,Math.floor((now-lastFetch)/1000));
  const gpsAge=gps?Math.max(0,Math.floor((now-gps.timestamp)/1000)):null;
  const coords=chosen?.geometry?.coordinates;
@@ -406,6 +404,29 @@ export function useAppController(){
  // Always calculate from the very same stop we display, including retained
  // or corrected remote progress, GPS, terminal layover and manual selection.
  const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
+ const gpsDepartureStop=departureDetection.displayIndex!==null?trip.stops[departureDetection.displayIndex-1]:undefined;
+ const ownGpsDelay=gpsHeadwayDelay({paired:compatible,manual:manual!==null||!!selectedTrip,date:trip.serviceDate,scheduled:gpsDepartureStop?.departure||gpsDepartureStop?.arrival||'',confirmedAt:departureDetection.confirmedDepartureAt,now,sourceTimestamp:remote.sourceTimestamp});
+ const plannedLiveHeadways=resolvePlannedLiveHeadways({
+  planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
+  tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures,historical:peerPositions.historicalFeatures,ownGpsDelay
+ });
+ const headwayDiagnosticRef=useRef('');
+ useEffect(()=>{
+  if(!active||recorder.session?.state!=='recording'){headwayDiagnosticRef.current='';return;}
+  const sides=(['ahead','behind'] as const).map(side=>{
+   const measurement=plannedLiveHeadways[side];
+   const feature=peerPositions.sideFeatures[side]??peerPositions.historicalFeatures[side];
+   const observedAt=feature?observationTimestamp(feature):null;
+   return {side,tripId:feature?selectedTripId(feature):peerPositions.tripIds[side],dutyId:peerPositions.dutyIds[side],
+    phase:peerPositions.phases[side],status:peerPositions.status[side],reason:peerPositions.reasons[side],
+    observedAt,quality:observationQuality(observedAt,now),retained:!peerPositions.sideFeatures[side]&&!!feature,
+    seconds:measurement?.seconds??null,ownObservedAt:measurement?.ownObservedAt??null,peerObservedAt:measurement?.peerObservedAt??null};
+  });
+  const payload={type:'headway-decision',tripId,ownGpsDelay,sides};
+  const key=JSON.stringify(payload);
+  if(key===headwayDiagnosticRef.current)return;
+  headwayDiagnosticRef.current=key;recordDecisionRef.current(payload);
+ },[active,recorder.session?.id,recorder.session?.state,tripId,ownGpsDelay,plannedLiveHeadways,peerPositions,now]);
  const historyQualityRef=useRef('');
  const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
   hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
@@ -483,7 +504,7 @@ export function useAppController(){
   setRememberToken(false);setToken('');save(TOKEN_KEY,'');save(ACTIVE_KEY,'');setActive(null);setFeatures([]);setSelectedTrip('');setLastHandoff(null);handoffFallbackRef.current=null;setSettings(false);
  }
  function chooseTrip(id:string){setNeighbourIndex(null);setSelectedTrip(id);setManual(null);}
- return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerSideFeatures:peerPositions.sideFeatures,peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
+ return {trackedService,coreTracking,neighbourSettings,updateNeighbourSettings,neighbourIndex,setNeighbourIndex,autoNeighbourIndex:effectiveAutoNeighbourIndex,autoNeighbourReady,autoTargetIndex:autoTarget?.index??null,autoPlatformMarkers,autoPhysicalStopMap:autoPlan.stopMap,autoTransfer:transferAuto,autoEvidence:evidence,pinnedStillActive,pinnedAutoNeighbour,setPinnedAutoNeighbour,stopNeighbours,showHeadways,setShowHeadways,submitLookup,resetLookup,lookupConfirmed,plannedHeadways,plannedLiveHeadways,peerFeatures:peerPositions.features,peerSideFeatures:{ahead:peerPositions.sideFeatures.ahead??peerPositions.historicalFeatures.ahead,behind:peerPositions.sideFeatures.behind??peerPositions.historicalFeatures.behind},peerTripIds:peerPositions.tripIds,peerPositionUpdatedAt:peerPositions.updatedAt,peerPositionLoading:peerPositions.loading,peerPhases:peerPositions.phases,
  peerReasons:peerPositions.reasons,peerLastKnown:peerPositions.lastKnown,
  peerDutyIds:peerPositions.dutyIds,ownHeadwayDutyId:trackedService?.verified&&serviceKey(trackedService)?
   serviceKey(trackedService)!:'trip:'+planTripId,planDate,now,peerPositionStatus:peerPositions.status,visualLine,visualOrder,visualDestination,atChainBoundary,token,setToken,rememberToken,setRememberToken,tokenVisible,setTokenVisible,settings,setSettings,query,setQuery,active,diagnostics,setDiagnostics,debugEnabled,setDebugEnabled,dataState,selectedTrip,manual,setManual,expanded,setExpanded,editing,setEditing,features,lookup,lastFetch,queryMode,lastSeen,relatedVehicle,lastHandoff,terminalCandidates,loading,pollStartedAt,cycleStats,telemetryStats,communicationFailures,telemetryQuality,error,setError,gpsWanted,setGpsWanted,gps,gpsError,gpsAge,pos,toggleGPS,lookupLine,lookupOrder,queryKind,queryVehicle,results,lookupReady,searchingAcrossRoutes,stopNames,start,forget,chooseTrip,matches,chosen,trip,tripId,nextTrip,previousTrip,previousPartner,plannedHandoff,continuity,previousContinuity,age,nextStopId,departureDetection,remote,onboard,compatible,position,destination,terminalWaiting,terminalRegistered,terminalName,displayedIndex,highlightedStop,highlightedRemaining,statusColor,statusDescription,chainDiagnostic,departureEvidence,remoteProgress,recorder};
