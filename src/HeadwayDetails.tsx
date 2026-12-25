@@ -92,7 +92,7 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
  const current=side==='ahead'?front:side==='behind'?rear:null;
  const currentLive=side==='ahead'?live.ahead:side==='behind'?live.behind:null;
  const observedTripId=side?peerTripIds[side]:'';
- const isLive=!!current&&currentLive!==null;
+ const isLive=!!current&&currentLive!==null&&!!selected&&now-(observationTimestamp(selected)??-Infinity)<=90000;
  const feature=current&&isLive?matchLive(current,observedTripId||current.tripId,sideFeatures?(side&&sideFeatures[side]?[sideFeatures[side]!]:[]):features,now):null;
  const positionedPeer=current&&feature&&observedTripId&&observedTripId!==current.tripId?
   {...current,tripId:observedTripId}:current;
@@ -147,9 +147,6 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
   // Bound the small historical map; expiry uses the actual source time, not
   // the time the user visited the reference stop.
   if(snapshots.current.size>20){
-   for(const [id,item] of snapshots.current){
-    if(now-item.observedAt>180000)snapshots.current.delete(id);
-   }
    while(snapshots.current.size>20)
     snapshots.current.delete(snapshots.current.keys().next().value!);
   }
