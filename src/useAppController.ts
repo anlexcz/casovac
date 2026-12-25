@@ -410,6 +410,23 @@ export function useAppController(){
   planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
   tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures,historical:peerPositions.historicalFeatures,ownGpsDelay
  });
+ const headwayDiagnosticRef=useRef('');
+ useEffect(()=>{
+  if(!active||recorder.session?.state!=='recording'){headwayDiagnosticRef.current='';return;}
+  const sides=(['ahead','behind'] as const).map(side=>{
+   const measurement=plannedLiveHeadways[side];
+   const feature=peerPositions.sideFeatures[side]??peerPositions.historicalFeatures[side];
+   const observedAt=feature?observationTimestamp(feature):null;
+   return {side,tripId:feature?selectedTripId(feature):peerPositions.tripIds[side],dutyId:peerPositions.dutyIds[side],
+    phase:peerPositions.phases[side],status:peerPositions.status[side],reason:peerPositions.reasons[side],
+    observedAt,quality:observationQuality(observedAt,now),retained:!peerPositions.sideFeatures[side]&&!!feature,
+    seconds:measurement?.seconds??null,ownObservedAt:measurement?.ownObservedAt??null,peerObservedAt:measurement?.peerObservedAt??null};
+  });
+  const payload={type:'headway-decision',tripId,ownGpsDelay,sides};
+  const key=JSON.stringify(payload);
+  if(key===headwayDiagnosticRef.current)return;
+  headwayDiagnosticRef.current=key;recordDecisionRef.current(payload);
+ },[active,recorder.session?.id,recorder.session?.state,tripId,ownGpsDelay,plannedLiveHeadways,peerPositions,now]);
  const historyQualityRef=useRef('');
  const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
   hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
