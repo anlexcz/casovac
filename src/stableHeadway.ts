@@ -11,7 +11,7 @@ export function stableHeadway(
 ):HeadwayView{
  let snapshot=previous?.key===key?previous:null;
  if(measured&&observedAt!==null&&observedAt<=now+10000&&
-  (!snapshot||observedAt>=snapshot.observedAt)){
+  (!snapshot||observedAt>snapshot.observedAt)){
   snapshot={key,seconds:measured.seconds,order:measured.order,observedAt};
  }
  if(!snapshot)return {seconds:null,quality:'plan',snapshot:null};
