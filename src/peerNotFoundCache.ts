@@ -1,7 +1,9 @@
 export const PEER_NOT_FOUND_TTL_MS=60_000;
 export class PeerNotFoundCache{
  private entries=new Map<string,number>();
- constructor(private ttl=PEER_NOT_FOUND_TTL_MS,private limit=256){}
+ private ttl:number;
+ private limit:number;
+ constructor(ttl=PEER_NOT_FOUND_TTL_MS,limit=256){this.ttl=ttl;this.limit=limit;}
  blocked(key:string,now:number):boolean{
   const until=this.entries.get(key);
   if(until===undefined)return false;
