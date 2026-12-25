@@ -219,7 +219,7 @@ export default function Diagnostics({telemetryStats,trackedService,coreTracking,
   <div className="recorderActions">
    {!recorder.session&&<button className="primary" disabled={!recorder.ready||!active} onClick={()=>{if(active)recorder.start(active[0],active[1],includePhone,scenario);}}>● Spustit záznam</button>}
    {recorder.session?.state==='recording'&&<button className="primary" onClick={recorder.stop}>■ Ukončit záznam</button>}
-   {recorder.session&&<button className="quiet" onClick={recorder.download}>↓ Stáhnout JSON ({recorder.session.events.length})</button>}
+   {recorder.session&&<button className="quiet" onClick={()=>recorder.download(stats)}>↓ Stáhnout JSON ({recorder.session.events.length})</button>}
    {recorder.session?.state==='stopped'&&<button className="quiet" onClick={()=>{if(window.confirm('Smazat uložený záznam? Nejprve jej stáhni.'))recorder.discard();}}>Smazat záznam</button>}
   </div>
   {recorder.error&&<p className="warn" role="alert">{recorder.error}</p>}
