@@ -25,6 +25,11 @@ test('last measured gap remains visible as last-known but is not LIVE after 90s'
 });
  test('last confirmed terminal arrival survives loss of live telemetry',()=>{
  const candidates=[{...trip(18*3600,18*3600+900),tripId:'t'},{...trip(19*3600+1200,19*3600+2400),tripId:'next'}];
- const historical={properties:{trip:{gtfs:{trip_id:'t'}},last_position:{state:'at_stop',last_stop:{id:'END'}}}};
- assert.equal(dutyPhase({date,now:now+180000,candidates,historical}),'terminal-wait');
+ const historical={properties:{trip:{gtfs:{trip_id:'t'}},last_position:{state_position:'at_stop',last_stop:{id:'END'}}}};
+ assert.equal(dutyPhase({date,now:now+1500000,candidates,historical}),'terminal-wait');
  });
+
+test('historical terminal arrival does not keep a finished duty visible forever',()=>{
+ const historical={properties:{trip:{gtfs:{trip_id:'t'}},last_position:{state_position:'at_stop',last_stop:{id:'END'}}}};
+ assert.equal(dutyPhase({date,now,candidates:[trip(18*3600,18*3600+900)],historical}),'after-service');
+});
