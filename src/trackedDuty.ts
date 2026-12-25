@@ -22,7 +22,11 @@ export function dutyPhase(args:{
  const observed=sample?trips.find(item=>item.tripId===selectedTripId(sample)):undefined;
  if(sample&&observed&&stateOfFeature(sample)==='at_stop'){
   const at=String(path(sample,'properties.last_position.last_stop.id')??path(sample,'properties.last_position.next_stop.id')??'');
-  if(at&&at===observed.terminalStopId)return 'terminal-wait';
+  if(at&&at===observed.terminalStopId){
+   const next=trips.find(item=>item.startSeconds>observed.startSeconds);
+   if(!next&&!live&&observed.endSeconds!==undefined&&clock>observed.endSeconds+30)return 'after-service';
+   return 'terminal-wait';
+  }
   if(at&&at===observed.originStopId&&clock<=observed.startSeconds+30)return 'before-service';
  }
  if(clock<first.startSeconds-30&&!live)return 'before-service';
