@@ -197,10 +197,7 @@ export function useAppController(){
   enabled:showHeadways&&!!active,planned:plannedHeadways.data,
   features,token:token.trim(),now,date:planDate
  });
- const plannedLiveHeadways=resolvePlannedLiveHeadways({
-  planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
-  tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures,historical:peerPositions.historicalFeatures
- });
+
  const age=lastFetch===null?null:Math.max(0,Math.floor((now-lastFetch)/1000));
  const gpsAge=gps?Math.max(0,Math.floor((now-gps.timestamp)/1000)):null;
  const coords=chosen?.geometry?.coordinates;
@@ -406,6 +403,12 @@ export function useAppController(){
  // Always calculate from the very same stop we display, including retained
  // or corrected remote progress, GPS, terminal layover and manual selection.
  const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
+ const gpsDepartureStop=departureDetection.displayIndex!==null?trip.stops[departureDetection.displayIndex-1]:undefined;
+ const ownGpsDelay=gpsHeadwayDelay({paired:compatible,manual:manual!==null||!!selectedTrip,date:trip.serviceDate,scheduled:gpsDepartureStop?.departure||gpsDepartureStop?.arrival||'',confirmedAt:departureDetection.confirmedDepartureAt,now,sourceTimestamp:remote.sourceTimestamp});
+ const plannedLiveHeadways=resolvePlannedLiveHeadways({
+  planned:plannedHeadways.data,selected:chosen,features:peerPositions.features,now,
+  tripIds:peerPositions.tripIds,sideFeatures:peerPositions.sideFeatures,historical:peerPositions.historicalFeatures,ownGpsDelay
+ });
  const historyQualityRef=useRef('');
  const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
   hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
