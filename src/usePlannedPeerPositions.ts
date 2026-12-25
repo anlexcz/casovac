@@ -169,6 +169,7 @@ export function usePlannedPeerPositions(args:{
    features:[...current,...cached],now,anchor});
   if(!found.feature)return {feature:null,tripId:'',source:'unavailable' as const,
    reason:found.reason};
+  if(found.confidence!=='provisional'&&block)known.current.set('block|'+sideDates[side]+'|'+block,vehicleId(found.feature));
   const own=unique(features,found.tripId,
    available.find(item=>item.tripId===found.tripId)?.line??peer.line,now,
    available.find(item=>item.tripId===found.tripId)?.startInstants);
