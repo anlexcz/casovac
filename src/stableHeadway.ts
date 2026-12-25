@@ -10,8 +10,14 @@ export function stableHeadway(
  now:number
 ):HeadwayView{
  let snapshot=previous?.key===key?previous:null;
- if(measured&&observedAt!==null&&observedAt<=now+10000&&
-  (!snapshot||observedAt>snapshot.observedAt||(measured.ownObservedAt!==undefined&&measured.peerObservedAt!==undefined&&measured.ownObservedAt>=(snapshot.ownObservedAt??snapshot.observedAt)&&measured.peerObservedAt>=(snapshot.peerObservedAt??snapshot.observedAt)&&(measured.ownObservedAt>(snapshot.ownObservedAt??snapshot.observedAt)||measured.peerObservedAt>(snapshot.peerObservedAt??snapshot.observedAt))))){
+ const own=measured?.ownObservedAt,peer=measured?.peerObservedAt;
+ const paired=own!==undefined&&peer!==undefined;
+ const validPair=!paired||(Number.isFinite(own)&&Number.isFinite(peer)&&own<=now+10000&&peer<=now+10000&&observedAt===Math.min(own,peer));
+ const newer=!snapshot||(paired?
+  own>=(snapshot.ownObservedAt??snapshot.observedAt)&&peer>=(snapshot.peerObservedAt??snapshot.observedAt)&&
+  (own>(snapshot.ownObservedAt??snapshot.observedAt)||peer>(snapshot.peerObservedAt??snapshot.observedAt)):
+  observedAt!==null&&observedAt>snapshot.observedAt);
+ if(measured&&observedAt!==null&&Number.isFinite(observedAt)&&observedAt<=now+10000&&validPair&&newer){
   snapshot={key,seconds:measured.seconds,order:measured.order,observedAt,ownObservedAt:measured.ownObservedAt,peerObservedAt:measured.peerObservedAt};
  }
  if(!snapshot)return {seconds:null,quality:'plan',snapshot:null};
