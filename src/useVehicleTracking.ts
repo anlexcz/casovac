@@ -49,9 +49,12 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const resetConfirmed=()=>{confirmedRef.current={scope:'',feature:null};};
  const gpsRef=useRef<GpsFix|null>(null);
  gpsRef.current=gps;
+ const recordDecisionRef=useRef(recorder.decision);recordDecisionRef.current=recorder.decision;
+ const decisionSignatureRef=useRef('');
  const recordApiRef=useRef(recorder.api);recordApiRef.current=recorder.api;
  const recordErrorRef=useRef(recorder.apiError);recordErrorRef.current=recorder.apiError;
  useEffect(()=>{
+  decisionSignatureRef.current='';
   setCommunicationFailures(0);
   if(!active||!token.trim()){sharedStore.current.clear();return;}
   setPollStartedAt(null);setCycleStats({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
@@ -145,10 +148,19 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
      }));
      const scope=JSON.stringify([token.trim(),active![0],active![1]]);
      if(confirmedRef.current.scope!==scope)confirmedRef.current={scope,feature:null};
-     fetched=retainActiveTrip(fetched,confirmedRef.current.feature,active![0],active![1],Date.now());
+     const prior=confirmedRef.current.feature;
+     const beforeRetention=selectTrip(fetched,active![0],active![1],Date.now(),known?.vehicle);
+     fetched=retainActiveTrip(fetched,prior,active![0],active![1],Date.now());
      selectedResult=selectTrip(fetched,active![0],active![1],Date.now(),known?.vehicle);
      const proposed=selectedResult.feature;
      const selected=proposed;
+     const retained=!!prior&&selected===prior;
+     const previousId=prior?selectedTripId(prior):null;
+     const proposedId=beforeRetention.feature?selectedTripId(beforeRetention.feature):null;
+     const selectedId=selected?selectedTripId(selected):null;
+     const decision={type:'trip-selection',line:active![0],order:active![1],previousId,proposedId,selectedId,vehicle:selected?vehicleId(selected):null,outcome:retained?'retained':selectedId&&selectedId!==previousId?'confirmed':'unchanged',reason:retained?'Chybí novější jednoznačný důkaz pro opuštění potvrzeného spoje.':selectedResult.reason,proposedReason:beforeRetention.reason,ambiguous:beforeRetention.ambiguous};
+     const signature=JSON.stringify(decision);
+     if(signature!==decisionSignatureRef.current){decisionSignatureRef.current=signature;recordDecisionRef.current(decision);}
      if(selected&&freshFeature(selected,Date.now())&&isActiveTrip(selected))confirmedRef.current.feature=selected;
      else if(confirmedRef.current.feature&&!fetched.includes(confirmedRef.current.feature))confirmedRef.current.feature=null;
      const candidates=!selected?fetched.map(feature=>({
