@@ -15,6 +15,9 @@ import type {PeerPositionStatus} from './usePlannedPeerPositions.ts';
 import type {DutyPhase} from './trackedDuty.ts';
 import type {PeerLiveResolution} from './peerLiveResolve.ts';
 import {observationQuality} from './telemetry.ts';
+import {networkAuditReport,downloadNetworkAudit} from './networkAudit.ts';
+import type {NetworkAuditReport} from './networkAudit.ts';
+import {transitionCounts} from './cas19NetworkStats.ts';
 import {useMemo,useState} from 'react';
 import {useNeighbourDiagnostics,downloadNeighbourDiagnostics} from './neighbourDiagnostics';
 import {auditStopIds,stopAuditReport} from './stopAudit';
@@ -51,6 +54,8 @@ const value=(v:unknown)=>v===undefined||v===null?'—':String(v);
 const path=(obj:unknown,p:string):unknown=>p.split('.').reduce<unknown>((v,k)=>v&&typeof v==='object'?(v as Record<string,unknown>)[k]:undefined,obj);
 export default function Diagnostics({telemetryStats,trackedService,coreTracking,active,features,chosen,trip,gps,gpsError,gpsWanted,gpsAge,age,lastFetch,error,matchingCount,position,positionState,vehicleDistance,manual,setManual,selectedTrip,setSelectedTrip,startGps,stopGps,nextStopId,departure,remote,remoteProgress,onboard,onboardDecision,terminalWaiting,terminalName,queryMode,terminalCandidates,lastSeen,relatedVehicle,chainDiagnostic,lastHandoff,plannedHandoff,handoffContinuity,handoffDeparture,recorder,neighbourGate,probeNeighbourBoard,
  peerPositionStatus,peerPhases,peerReasons,peerLastKnown}:Props){
+ const [networkReport,setNetworkReport]=useState<NetworkAuditReport|null>(null);
+ const transitions=transitionCounts(recorder.session?.events??[]);
  const stops:Stop[]=trip.stops;
  const neighbourTrace=useNeighbourDiagnostics();
  const neighbourLast=neighbourTrace.events.at(-1)??null;
@@ -82,6 +87,19 @@ export default function Diagnostics({telemetryStats,trackedService,coreTracking,
   {label:'Okolní spoje',state:!neighbourGate.enabled?'Vypnuty':!neighbourGate.hasPlatform?'Bez vybrané hrany':'Hrana identifikována',tone:''}
  ];
  return <section className="diagnosticStack" aria-label="Provozní diagnostika">
+ <section className="panel" aria-label="Skutečný síťový provoz"><details><summary>Skutečný síťový provoz · CAS-15</summary>
+ <button className="quiet" onClick={()=>void networkAuditReport().then(setNetworkReport)}>Aktualizovat statistiky</button>
+ <button className="quiet" onClick={()=>void downloadNetworkAudit()}>Stáhnout síťový JSON</button>
+ {networkReport&&<div className="details">
+ <div><small>Verze / build</small><strong>{networkReport.appVersion} / {networkReport.build}</strong></div>
+ <div><small>Popředí / pozadí</small><strong>{(networkReport.exposure.activeMs/60000).toFixed(1)} / {(networkReport.exposure.backgroundMs/60000).toFixed(1)} min</strong></div>
+ <div><small>HTTP za hodinu v popředí</small><strong>{networkReport.exposure.httpPerActiveHour?.toFixed(1)??'—'}</strong></div>
+ {networkReport.cadence.map(c=><div key={c.source}><small>{c.source} · {c.http} HTTP</small><strong>{c.meanIntervalMs===null?'—':(c.meanIntervalMs/1000).toFixed(1)+' s průměr · '+(c.maxIntervalMs!/1000).toFixed(1)+' s max'}</strong></div>)}
+ </div>}
+ <p className="hint">Intervaly skutečných HTTP startů, nikoli plánovače. Popředí znamená viditelnou stránku. Pro srovnání CAS-15 použij stejně dlouhé relace ve stejném režimu.</p>
+ <div className="details"><div><small>Rozhodnutí o tripu: potvrzeno / zachováno</small><strong>{transitions.tripConfirmed} / {transitions.tripRetained}</strong></div><div><small>Řetězení: potvrzeno / odmítnuto</small><strong>{transitions.chainConfirmed} / {transitions.chainRejected}</strong></div></div>
+ <p className="hint">Počty rozhodnutí pocházejí z testovacího záznamu, nikoli z počtu skutečně provedených přepnutí.</p>
+ </details></section>
  <section className="panel" aria-label="Souhrn systému"><h2>Stav systému</h2>
  <div className="apiKpis">
  <div><small>Stáří měření</small><strong>{remote.sourceAge===null?'—':remote.sourceAge+' s'}</strong></div>
