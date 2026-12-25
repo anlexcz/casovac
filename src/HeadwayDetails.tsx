@@ -157,12 +157,13 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
   const seconds=stable.seconds??estimatedPeerGap({
    planned:peer,side:which,selected,now
   });
+  const terminal=headwayIndicator(timeB,now,phases[which]).terminal;
   const label=which==='ahead'?'Spoj přede mnou':'Spoj za mnou';
   return <button key={which} ref={node=>{buttons.current[which]=node;}} type="button" className={'headwayToggle'+
    (side===which?' headwayToggleSelected':'')} aria-expanded={side===which}
-   aria-label={label+': '+formatHeadway(seconds)+
+   aria-label={label+': '+(terminal?'Na konečné':formatHeadway(seconds))+
     (verified?', živě ověřeno':stable.quality==='last-known'?', poslední známá hodnota':', pouze podle JŘ')+
-    '. '+headwayIndicator(stable.snapshot?.observedAt??null,now,phases[which]).label+'. Otevřít podrobnosti.'}
+    '. '+headwayIndicator(timeB??stable.snapshot?.peerObservedAt??null,now,phases[which]).label+'. Otevřít podrobnosti.'}
    title={label+(verified?' · LIVE':stable.quality==='last-known'?
     ' · poslední měření, bez aktuální LIVE polohy':' · PID GTFS / odhad')+
     (peerStatus[which]==='provisional'?' · návaznost bloku bez ověření téhož vozu':'')}
@@ -170,8 +171,8 @@ export default function HeadwayDetails({planned,loading,live,features,sideFeatur
     setSide(previous=>previous===which?null:which);}}
    disabled={!peer}>
    <span className="headwayArrow" aria-hidden="true">{which==='ahead'?'↑':'↓'}</span>
-   <span className="headwayTime">{stable.quality==='last-known'?'≈':''}{formatHeadway(seconds)}</span>
-   <StateIcon observedAt={stable.snapshot?.observedAt??null} now={now} phase={phases[which]}/>
+   {!terminal&&<span className="headwayTime">{stable.quality==='last-known'?'≈':''}{formatHeadway(seconds)}</span>}
+   <StateIcon observedAt={timeB??stable.snapshot?.peerObservedAt??null} now={now} phase={phases[which]}/>
   </button>;
  };
  return <div className="headwayDetailsRoot" ref={root}>
