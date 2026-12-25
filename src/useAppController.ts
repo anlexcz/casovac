@@ -28,6 +28,7 @@ import {serviceKey} from './trackedService';
 import {useGpsTracking} from './useGpsTracking';
 import {usePlannedHeadways} from './usePlannedHeadways.ts';
 import {usePlannedPeerPositions} from './usePlannedPeerPositions.ts';
+import {gpsHeadwayDelay} from './gpsHeadwayDelay.ts';
 import {resolvePlannedLiveHeadways} from './plannedLiveHeadways.ts';
 import {useStopNeighbours} from './useStopNeighbours';
 import {useAutoPlatformPlan} from './useAutoPlatformPlan.ts';
