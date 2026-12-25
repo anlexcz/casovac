@@ -5,6 +5,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {MutableRefObject} from 'react';
 import type {LivePositionStore} from './livePositionStore.ts';
+import {PeerHistory} from './peerHistory.ts';
 import {observationTimestamp} from './telemetry.ts';
 import {PeerNotFoundCache} from './peerNotFoundCache.ts';
 import {recordNetworkEvent} from './networkAudit.ts';
@@ -41,6 +42,7 @@ export function usePlannedPeerPositions(args:{
  updatedAt:number;loading:boolean;phases:Record<Side,DutyPhase>;
  reasons:Record<Side,PeerLiveResolution['reason']|'none'>;
  lastKnown:Record<Side,{vehicle:string;observedAt:number}|null>;
+ historicalFeatures:Record<Side,Feature|null>;
  sideFeatures:Record<Side,Feature|null>;dutyIds:Record<Side,string>}{ 
  const {enabled,planned,features,token,now,date,livePositionStore,peerRefresh}=args;
  const ready=enabled&&planned.status==='ready'&&!!token.trim()&&!!date;
@@ -59,9 +61,10 @@ export function usePlannedPeerPositions(args:{
  // Never map an unrelated vehicle solely because it has a successor trip ID.
  const notFound=useRef(new PeerNotFoundCache());
  const known=useRef<Map<string,string>>(new Map());
+ const history=useRef(new PeerHistory());
  const anchorDay=useRef('');
  const anchorScope=JSON.stringify([date,token]);
- if(anchorDay.current!==anchorScope){known.current.clear();notFound.current.clear();anchorDay.current=anchorScope;}
+ if(anchorDay.current!==anchorScope){known.current.clear();notFound.current.clear();history.current.clear();anchorDay.current=anchorScope;}
  useEffect(()=>{
   if(!key){setCandidates({key:'',ahead:[],behind:[],verified:false});return;}
   let alive=true;
@@ -174,6 +177,12 @@ export function usePlannedPeerPositions(args:{
     own?'existing' as const:'direct' as const};
  };
  const first=find('ahead',ahead),second=find('behind',behind);
+ const historical=(side:Side,peer:PlannedPeer|null,feature:Feature|null)=>{
+  if(!peer)return null;
+  const id=sideKey(side,peer);
+  if(feature)history.current.observe(id,feature,now);
+  return history.current.get(id);
+ };
  const lastKnown=(side:Side,peer:PlannedPeer|null)=>{
   if(!peer)return null;
   const ids=routes[side].map(c=>c.tripId);
@@ -185,6 +194,7 @@ export function usePlannedPeerPositions(args:{
   return null;
  };
  return {
+  historicalFeatures:{ahead:historical('ahead',ahead,first.feature),behind:historical('behind',behind,second.feature)},
   sideFeatures:{ahead:first.feature,behind:second.feature},
   features:[...new Set([first.feature,second.feature].filter((v):v is Feature=>v!==null))],
   status:{ahead:first.source,behind:second.source},
