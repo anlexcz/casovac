@@ -8,7 +8,7 @@ import type {Feature} from './featureUtils.ts';
 import type {PlannedHeadways,PlannedPeer} from './plannedHeadways.ts';
 import {matchesScheduledStart} from './tripServiceDate.ts';
 
-export type PlannedLivePeer={seconds:number;order:string};
+export type PlannedLivePeer={seconds:number;order:string;ownObservedAt?:number;peerObservedAt?:number};
 export type PlannedLiveHeadways={ahead:PlannedLivePeer|null;behind:PlannedLivePeer|null};
 const EMPTY:PlannedLiveHeadways={ahead:null,behind:null};
 
@@ -45,10 +45,11 @@ export function resolvePlannedLiveHeadways(args:{
  planned:PlannedHeadways;selected:Feature|null;features:Feature[];now:number;
  tripIds?:{ahead:string;behind:string};sideFeatures?:Record<'ahead'|'behind',Feature|null>;
  historical?:Record<'ahead'|'behind',Feature|null>;
+ ownGpsDelay?:{seconds:number;observedAt:number}|null;
 }):PlannedLiveHeadways{
  const {planned,selected,features,now,tripIds,sideFeatures,historical}=args;
  if(planned.status!=='ready'||!selected||!(historical?observationTimestamp(selected)!==null&&['on_track','at_stop'].includes(stateOfFeature(selected)):usableOwn(selected,now)))return EMPTY;
- const ownDelay=delay(selected);
+ const ownDelay=args.ownGpsDelay?.seconds??delay(selected);
  if(ownDelay===null)return EMPTY;
  const resolve=(peer:PlannedPeer|null,side:'ahead'|'behind'):PlannedLivePeer|null=>{
   if(!peer)return null;
@@ -67,7 +68,7 @@ export function resolvePlannedLiveHeadways(args:{
   const seconds=side==='ahead'?
    peer.scheduledGap+ownDelay-otherDelay:
    peer.scheduledGap+otherDelay-ownDelay;
-  return {seconds:Math.max(0,Math.round(seconds)),order:String(orderOf(feature)??'')};
+  return {seconds:Math.max(0,Math.round(seconds)),order:String(orderOf(feature)??''),ownObservedAt:args.ownGpsDelay?.observedAt??observationTimestamp(selected)??undefined,peerObservedAt:observationTimestamp(feature)??undefined};
  };
  return {ahead:resolve(planned.ahead,'ahead'),behind:resolve(planned.behind,'behind')};
 }
