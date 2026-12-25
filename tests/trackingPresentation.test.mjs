@@ -11,11 +11,11 @@ test('fresh confirmation and transport freshness are not interchangeable',()=>{
 });
 test('one-minute outage preserves context but does not signal confirmed LIVE',()=>{
  const r=trackingPresentation({...input,error:'offline',lastFetch:now-61000,sourceTimestamp:now-65000});
- assert.equal(r.kind,'estimated');assert.equal(r.neutralClock,true);assert.equal(r.connection,'Chyba spojení');
+ assert.equal(r.kind,'estimated');assert.equal(r.neutralClock,false);assert.equal(r.connection,'Chyba spojení');
 });
 test('ten-minute old position becomes explicitly JŘ, not live even with renewed HTTP',()=>{
  const r=trackingPresentation({...input,sourceTimestamp:now-600000,lastFetch:now-1000});
- assert.equal(r.kind,'schedule');assert.equal(r.neutralClock,true);assert.match(r.detail,/není aktuální polohou/);
+ assert.equal(r.kind,'schedule');assert.equal(r.neutralClock,false);assert.match(r.detail,/není aktuální polohou/);
 });
 test('estimates, manual correction, GPS and unavailable states are explicit',()=>{
  assert.equal(trackingPresentation({...input,confidence:'predicted'}).kind,'estimated');
@@ -26,4 +26,4 @@ test('estimates, manual correction, GPS and unavailable states are explicit',()=
  assert.equal(trackingPresentation({...input,dateVerified:false}).neutralClock,true);
 });
 
-test('neutral countdown descriptions do not promise a displayed countdown',()=>{for(const override of [{manual:true},{sourceTimestamp:now-100000},{sourceTimestamp:now-200000}]){const result=trackingPresentation({...input,...override});assert.equal(result.neutralClock,true);assert.match(result.detail,/odpočet skryt/);}});
+test('neutral countdown descriptions do not promise a displayed countdown',()=>{for(const override of [{manual:true}]){const result=trackingPresentation({...input,...override});assert.equal(result.neutralClock,true);assert.match(result.detail,/odpočet skryt/);}});

@@ -44,9 +44,10 @@ test('unavailable peer telemetry preserves no LIVE rather than treating unknown 
  assert.equal(run([feature('before','9','9011',10,{age:120})]).ahead,null);
  assert.equal(run([feature('before','9','9011',10,{state:'before_track'})]).ahead,null);
 });
-test('requires fresh own position and actual delay',()=>{
+test('requires usable own position and actual delay',()=>{
  assert.deepEqual(run([ahead,behind],feature('mine','9','9010',null)),{ahead:null,behind:null});
- assert.deepEqual(run([ahead,behind],feature('mine','9','9010',30,{age:130})),{ahead:null,behind:null});
+ assert.deepEqual(run([ahead,behind],feature('mine','9','9010',30,{age:130})),run([ahead,behind],feature('mine','9','9010',30)));
+ assert.deepEqual(run([ahead,behind],feature('mine','9','9010',30,{age:181})),{ahead:null,behind:null});
 });
 test('rejects wrong route, shared vehicle and duplicate exact trip identity',()=>{
  assert.equal(run([feature('before','10','9011',10)]).ahead,null);

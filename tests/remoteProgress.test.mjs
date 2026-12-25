@@ -154,12 +154,12 @@ test('newer verified at_stop at the predicted stop confirms it, can later predic
  assert.equal(later.confirmedIndex,1);
  assert.equal(later.predicted,true);
 });
-test('missing position keeps the prediction in memory without displaying a fake confirmed stop',()=>{
+test('missing position displays retained prediction without claiming confirmation',()=>{
  const saved=memory();
  run({},saved);
  const missing=run({remote:{index:null,status:'unknown',sourceTimestamp:null,sourceAge:null}},saved);
- assert.equal(missing.index,null);
- assert.equal(missing.confidence,'unknown');
+ assert.equal(missing.index,1);
+ assert.equal(missing.confidence,'predicted');
  const back=run({},saved);
  assert.equal(back.index,1);
  assert.equal(back.predicted,true);

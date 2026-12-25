@@ -58,6 +58,8 @@ test('without own trustworthy delay, use plain timetable; keep nonnegative gaps'
  assert.equal(estimatedPeerGap({planned:peer,side:'ahead',selected:null,now}),300);
  const stale=structuredClone(own);
  stale.properties.last_position.origin_timestamp=new Date(now-150000).toISOString();
+ assert.equal(estimatedPeerGap({planned:peer,side:'ahead',selected:stale,now}),420);
+ stale.properties.last_position.origin_timestamp=new Date(now-181000).toISOString();
  assert.equal(estimatedPeerGap({planned:peer,side:'ahead',selected:stale,now}),300);
  const late=structuredClone(own);late.properties.last_position.delay.actual=500;
  assert.equal(estimatedPeerGap({planned:peer,side:'behind',selected:late,now}),0);

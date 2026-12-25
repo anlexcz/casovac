@@ -39,7 +39,7 @@ export function calculateRemoteProgress(input:ProgressInput,memory:Memory):Remot
   confirmedIndex:memory.confirmed?.index??null
  });
  if(!tripId||!stops.length||base===null||!Number.isInteger(base)||base<0||base>=stops.length){
-  return result(null,'unknown',remote.reason);
+  return memory.prediction?result(memory.prediction.index,'predicted','Zachovaný odhad při výpadku polohy.'):memory.confirmed?result(memory.confirmed.index,'retained','Zachovaná potvrzená zastávka.'):result(null,'unknown',remote.reason);
  }
  const observedAt=remote.sourceTimestamp;
  const timestampValid=observationQuality(observedAt,now)==='fresh';
@@ -116,7 +116,7 @@ export function calculateRemoteProgress(input:ProgressInput,memory:Memory):Remot
   return result(base,'confirmed',remote.reason,age,threshold);
  }
  if(confirmed&&(observedAt===null||observedAt<=confirmed.timestamp||
-    base<confirmed.index||remote.status==='stale'||remote.status==='off-route')){
+    !verified||base<confirmed.index||remote.status==='stale'||remote.status==='off-route')){
   return result(confirmed.index,'retained','Poslední potvrzená zastávka: novější ověřená poloha chybí nebo je v rozporu.',age,threshold);
  }
  // An unverified geometry/stop-ID estimate remains useful in the absence of

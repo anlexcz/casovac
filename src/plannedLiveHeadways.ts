@@ -2,7 +2,7 @@
  * The planned side/identity is authoritative. A live snapshot must never
  * replace the chosen peer merely because another vehicle is closer.
  */
-import {freshFeature} from './telemetry.ts';
+import {freshFeature,observationQuality,observationTimestamp} from './telemetry.ts';
 import {orderOf,path,routeOf,selectedTripId,stateOfFeature,vehicleId} from './featureUtils.ts';
 import type {Feature} from './featureUtils.ts';
 import type {PlannedHeadways,PlannedPeer} from './plannedHeadways.ts';
@@ -15,6 +15,9 @@ const EMPTY:PlannedLiveHeadways={ahead:null,behind:null};
 function fresh(feature:Feature,now:number):boolean{
  return freshFeature(feature,now)&&
   ['on_track','at_stop'].includes(stateOfFeature(feature));
+}
+function usableOwn(feature:Feature,now:number):boolean{
+ return ['fresh','last-known'].includes(observationQuality(observationTimestamp(feature),now))&&['on_track','at_stop'].includes(stateOfFeature(feature));
 }
 function delay(feature:Feature):number|null{
  for(const field of ['actual','last_stop_departure','last_stop_arrival']){
@@ -31,7 +34,7 @@ export function estimatedPeerGap(args:{
 }):number|null{
  const {planned,side,selected,now}=args;
  if(!planned)return null;
- const own=selected&&fresh(selected,now)?delay(selected):null;
+ const own=selected&&usableOwn(selected,now)?delay(selected):null;
  return Math.max(0,Math.round(planned.scheduledGap+
   (own===null?0:side==='ahead'?own:-own)));
 }
@@ -43,7 +46,7 @@ export function resolvePlannedLiveHeadways(args:{
  tripIds?:{ahead:string;behind:string};sideFeatures?:Record<'ahead'|'behind',Feature|null>;
 }):PlannedLiveHeadways{
  const {planned,selected,features,now,tripIds,sideFeatures}=args;
- if(planned.status!=='ready'||!selected||!fresh(selected,now))return EMPTY;
+ if(planned.status!=='ready'||!selected||!usableOwn(selected,now))return EMPTY;
  const ownDelay=delay(selected);
  if(ownDelay===null)return EMPTY;
  const resolve=(peer:PlannedPeer|null,side:'ahead'|'behind'):PlannedLivePeer|null=>{

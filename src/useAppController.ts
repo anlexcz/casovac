@@ -320,7 +320,14 @@ export function useAppController(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[coreTracking.key,coreCandidate?.tripId,coreCandidate?.route,
   coreCandidate?.observedAt,coreKey,active?.[0],active?.[1],selectedTrip,manual]);
- const displayedIndex=terminalWaiting?0:manual??(compatible?position:remoteProgress.index);
+ const progressFloor=useRef<{tripId:string;index:number|null}>({tripId:'',index:null});
+ if(progressFloor.current.tripId!==tripId)progressFloor.current={tripId,index:null};
+ const proposedIndex=compatible?(position??remoteProgress.index):remoteProgress.index;
+ const staleProgress=observationQuality(remote.sourceTimestamp,now)!=='fresh';
+ const automaticIndex=staleProgress&&progressFloor.current.index!==null?
+  Math.max(progressFloor.current.index,compatible?(proposedIndex??0):0):proposedIndex;
+ const displayedIndex=terminalWaiting?0:manual??automaticIndex;
+ if(manual===null&&displayedIndex!==null)progressFloor.current.index=displayedIndex;
  // Visual identity can switch at the shared boundary without changing the
  // tracked trip. The physical handoff still follows live telemetry.
  const atChainBoundary=!!continuity.ok&&!!plannedHandoff&&!!nextTrip.stops.length&&
