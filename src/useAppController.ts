@@ -399,11 +399,19 @@ export function useAppController(){
  // Always calculate from the very same stop we display, including retained
  // or corrected remote progress, GPS, terminal layover and manual selection.
  const highlightedRemaining=highlightedTime?countdownSeconds(highlightedTime,now,trip.serviceDate,canEstimateDate):null;
+ const historyQualityRef=useRef('');
  const dataState=trackingPresentation({now,sourceTimestamp:remote.sourceTimestamp,lastFetch,error,loading,
   hasVehicle:!!chosen,hasStop:!!highlightedStop,manual:manual!==null||!!selectedTrip,onboard:compatible,
   confidence:remoteProgress.confidence,dateVerified:!!trip.serviceDate});
  const telemetryQuality=observationQuality(remote.sourceTimestamp,now);
  const statusColor=communicationFailures>=3?'statusRed':telemetryQuality==='fresh'?'statusGreen':telemetryQuality==='last-known'?'statusAmber':'statusGray';
+ useEffect(()=>{
+  if(!active||recorder.session?.state!=='recording'){historyQualityRef.current='';return;}
+  const key=active.join('/')+':'+telemetryQuality;
+  if(historyQualityRef.current===key)return;
+  const previous=historyQualityRef.current;historyQualityRef.current=key;
+  recordDecisionRef.current({type:'telemetry-quality',service:active.join('/'),previous:previous.split(':').pop()||null,quality:telemetryQuality,sourceTimestamp:remote.sourceTimestamp});
+ },[active,telemetryQuality,recorder.session?.id,recorder.session?.state]);
  const statusDescription=(communicationFailures>=3?'Porucha komunikace · '+communicationFailures+' neúspěšných požadavků':telemetryQuality==='fresh'?'Aktuální data':telemetryQuality==='last-known'?'Stárnoucí data':'Zastaralá nebo nedostupná data')+' · '+dataState.detail;
  useEffect(()=>{
   const recordActive=recorder.session?.state==='recording'&&active&&(
