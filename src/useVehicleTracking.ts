@@ -36,6 +36,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const [relatedVehicle,setRelatedVehicle]=useState<{vehicle:string;route:string;order:string;state:string;time:number}|null>(null);
  const [terminalCandidates,setTerminalCandidates]=useState<unknown[]>([]);
  const [loading,setLoading]=useState(false);
+ const [communicationFailures,setCommunicationFailures]=useState(0);
  const [cycleStats,setCycleStats]=useState({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
  const [pollStartedAt,setPollStartedAt]=useState<number|null>(null);
  const neighbourPulse=useRef<((tick:number)=>void)|null>(null);
@@ -51,6 +52,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
  const recordApiRef=useRef(recorder.api);recordApiRef.current=recorder.api;
  const recordErrorRef=useRef(recorder.apiError);recordErrorRef.current=recorder.apiError;
  useEffect(()=>{
+  setCommunicationFailures(0);
   if(!active||!token.trim()){sharedStore.current.clear();return;}
   setPollStartedAt(null);setCycleStats({started:0,finished:0,failed:0,overruns:0,lastDurationMs:0,running:false});
   const store=sharedStore.current;
@@ -68,6 +70,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
     if(!alive||controller.signal.aborted)return;
     if(!data||typeof data!=='object'||!Array.isArray((data as Obj).features))throw Error('Neplatná odpověď živých poloh');
     if(alive&&generation===requestRef.current){
+     setCommunicationFailures(0);
      const standard=(data as {features:Feature[]}).features;
      store.ingest(storeGeneration,standard);
      let fetched=filterCoreFeatures(standard,trackedService);
@@ -179,7 +182,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
      }
      setFeatures(fetched);setQueryMode(queryMode);setTerminalCandidates(terminalCandidatesFound);setLastFetch(Date.now());setError('');
     }
-   }catch(e){if(alive&&!controller.signal.aborted&&!(e instanceof DOMException&&e.name==='AbortError')){const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
+   }catch(e){if(alive&&!controller.signal.aborted&&!(e instanceof DOMException&&e.name==='AbortError')){setCommunicationFailures(n=>n+1);const message=e instanceof Error?e.message:String(e);setError(message);recordErrorRef.current(active![0],active![1],'fetch_error',message);}}
    finally{busy=false;if(alive)setLoading(false);}
   }
   const scheduler=new LiveScheduler(async batch=>{
@@ -195,5 +198,5 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
   window.addEventListener('online',reconnect);
   return()=>{alive=false;scheduler.dispose();window.removeEventListener('online',reconnect);controller.abort();store.clear();};
  },[active?.[0],active?.[1],token,trackedService?.verified,trackedService?.originRoute,trackedService?.sequenceId]);
- return {resetConfirmed,features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
+ return {communicationFailures,resetConfirmed,features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore:sharedStore.current,peerRefresh,neighbourPulse};
 }
