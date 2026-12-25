@@ -44,21 +44,23 @@ export function verifiedPeerDelay(feature:Feature|null,now:number):number|null{
 export function resolvePlannedLiveHeadways(args:{
  planned:PlannedHeadways;selected:Feature|null;features:Feature[];now:number;
  tripIds?:{ahead:string;behind:string};sideFeatures?:Record<'ahead'|'behind',Feature|null>;
+ historical?:Record<'ahead'|'behind',Feature|null>;
 }):PlannedLiveHeadways{
- const {planned,selected,features,now,tripIds,sideFeatures}=args;
- if(planned.status!=='ready'||!selected||!usableOwn(selected,now))return EMPTY;
+ const {planned,selected,features,now,tripIds,sideFeatures,historical}=args;
+ if(planned.status!=='ready'||!selected||!(historical?observationTimestamp(selected)!==null&&['on_track','at_stop'].includes(stateOfFeature(selected)):usableOwn(selected,now)))return EMPTY;
  const ownDelay=delay(selected);
  if(ownDelay===null)return EMPTY;
  const resolve=(peer:PlannedPeer|null,side:'ahead'|'behind'):PlannedLivePeer|null=>{
   if(!peer)return null;
-  const observedTrip=tripIds?.[side]||peer.tripId;
-  const candidates=sideFeatures?(sideFeatures[side]?[sideFeatures[side]!]:[]):features;
+  const retained=historical?.[side];
+  const observedTrip=tripIds?.[side]||(retained?selectedTripId(retained):peer.tripId);
+  const candidates=sideFeatures?(sideFeatures[side]?[sideFeatures[side]!]:retained?[retained]:[]):features;
   const matches=candidates.filter(feature=>
    selectedTripId(feature)===observedTrip&&
    (observedTrip!==peer.tripId||routeOf(feature)===peer.line&&matchesScheduledStart(feature,peer.startInstants)));
   if(matches.length!==1)return null;
   const feature=matches[0];
-  if(!fresh(feature,now)||vehicleId(feature)==='—'||
+  if(!(historical?observationTimestamp(feature)!==null&&['on_track','at_stop'].includes(stateOfFeature(feature)):fresh(feature,now))||vehicleId(feature)==='—'||
    vehicleId(feature)===vehicleId(selected))return null;
   const otherDelay=delay(feature);
   if(otherDelay===null)return null;
