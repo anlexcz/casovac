@@ -71,7 +71,7 @@ export function useVehicleTracking({active,trackedService,token,recorder,gps,set
    try{
     const url=new URL(API);url.searchParams.set('routeShortName',active![0]);url.searchParams.set('limit','1000');
     url.searchParams.set('includeNotTracking','true');
-    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),8000,'high',{signal:controller.signal,source:'ownVehicle'});
+    const data:unknown=await golemioJson<unknown>(url.toString(),token.trim(),7000,'high',{signal:controller.signal,source:'ownVehicle'});
     if(!alive||controller.signal.aborted)return;
     if(!data||typeof data!=='object'||!Array.isArray((data as Obj).features))throw Error('Neplatná odpověď živých poloh');
     if(alive&&generation===requestRef.current){
