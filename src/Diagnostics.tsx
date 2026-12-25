@@ -87,6 +87,7 @@ export default function Diagnostics({telemetryStats,trackedService,coreTracking,
   {label:'Okolní spoje',state:!neighbourGate.enabled?'Vypnuty':!neighbourGate.hasPlatform?'Bez vybrané hrany':'Hrana identifikována',tone:''}
  ];
  return <section className="diagnosticStack" aria-label="Provozní diagnostika">
+ <div className="panel"><small>Build: {String(import.meta.env?.VITE_BUILD_ID??'development').slice(0,7)}</small></div>
  <section className="panel" aria-label="Skutečný síťový provoz"><details><summary>Skutečný síťový provoz · CAS-15</summary>
  <button className="quiet" onClick={()=>void networkAuditReport().then(setNetworkReport)}>Aktualizovat statistiky</button>
  <button className="quiet" onClick={()=>void downloadNetworkAudit()}>Stáhnout síťový JSON</button>
