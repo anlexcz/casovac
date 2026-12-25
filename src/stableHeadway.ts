@@ -11,11 +11,11 @@ export function stableHeadway(
 ):HeadwayView{
  let snapshot=previous?.key===key?previous:null;
  if(measured&&observedAt!==null&&observedAt<=now+10000&&
-  now-observedAt<=90000&&(!snapshot||observedAt>snapshot.observedAt)){
+  (!snapshot||observedAt>=snapshot.observedAt)){
   snapshot={key,seconds:measured.seconds,order:measured.order,observedAt};
  }
  if(!snapshot)return {seconds:null,quality:'plan',snapshot:null};
  const age=now-snapshot.observedAt;
- if(age<0||age>180000)return {seconds:null,quality:'plan',snapshot:null};
+ if(age< -10000)return {seconds:null,quality:'plan',snapshot:null};
  return {seconds:snapshot.seconds,quality:age<=90000?'live':'last-known',snapshot};
 }
