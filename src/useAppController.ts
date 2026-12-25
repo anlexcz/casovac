@@ -120,7 +120,7 @@ export function useAppController(){
  useEffect(()=>{if(rememberToken)save(TOKEN_KEY,token.trim());else save(TOKEN_KEY,'');},[rememberToken,token]);
 
 
- const {features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore,peerRefresh,neighbourPulse}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
+ const {resetConfirmed,features,setFeatures,lastFetch,setLastFetch,queryMode,relatedVehicle,terminalCandidates,loading,pollStartedAt,cycleStats,livePositionStore,peerRefresh,neighbourPulse}=useVehicleTracking({active,trackedService,token,recorder,gps,setLastSeen,setError,handoffFallbackRef});
 
 
  const resolved=active?selectTrip(features,active[0],active[1],now,lastSeen?.vehicle):null;
@@ -434,6 +434,7 @@ export function useAppController(){
   const selected=results.find(item=>item.line===parsed[0]&&item.order===parsed[1]&&!item.ambiguous);
   const observed=selected?lookup.items.find(item=>selectedTripId(item)===selected.target.tripId&&
    routeOf(item)===parsed[0]):null;
+  resetConfirmed();
   rememberedStart.current=null;
   const date=operatingDate(Date.now());
   const initial=observed?serviceFromFeature(observed,date):null;
@@ -455,6 +456,7 @@ export function useAppController(){
   setActive(parsed);
  }
  function forget(){
+  resetConfirmed();
   rememberedStart.current=null;
   setTrackedService(null);storeTrackedService(null);
   setNeighbourIndex(null);setPinnedAutoNeighbour(null);setSkippedAuto({scope:'',indices:new Map()});
